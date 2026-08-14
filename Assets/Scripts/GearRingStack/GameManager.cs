@@ -18,6 +18,10 @@ public class GameManager : MonoBehaviour
     int combo;
     int lastTapHandledFrame = -1;
 
+    // static이라 씬 리로드(재시작)에도 값이 유지된다 — 앱을 새로 켰을 때(도메인 리로드)만 초기화되므로,
+    // "한 번이라도 시작 버튼을 눌렀다면 이후 게임오버->재시작에서는 시작 화면을 다시 안 보여준다"에 딱 맞는다.
+    static bool hasStartedOnce;
+
     void OnEnable()
     {
         towerManager.OnLayerPlaced += HandleLayerPlaced;
@@ -30,6 +34,14 @@ public class GameManager : MonoBehaviour
         // 가이드 온오프 설정은 재시작(씬 리로드)/재실행 후에도 유지되도록 PlayerPrefs에 저장해둔다.
         towerManager.showAlignmentMarker = PlayerPrefs.GetInt(GuidePrefKey, 1) == 1;
         hud.SetGuideButtonState(towerManager.showAlignmentMarker);
+
+        if (hasStartedOnce)
+        {
+            // 게임오버 후 재시작(씬 리로드)한 경우 — 처음 앱을 켰을 때만 보여줘야 하는
+            // 시작 화면을 건너뛰고 바로 플레이 상태로 진입한다.
+            startScreenUI.Skip();
+            state = State.Playing;
+        }
     }
 
     // HUD의 가이드 온오프 버튼에서 호출됨.
@@ -43,6 +55,7 @@ public class GameManager : MonoBehaviour
 
     void HandleStartPressed()
     {
+        hasStartedOnce = true;
         state = State.Playing;
     }
 
