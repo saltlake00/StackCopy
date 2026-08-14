@@ -26,7 +26,7 @@ public class TowerManager : MonoBehaviour
     public int dutyCycleRampLayers = 60;
 
     [Header("Spawn / Descend")]
-    public float hoverGap = 0.08f; // 타워 꼭대기 위, 링이 멈춰서 계속 회전하며 탭을 기다리는 여유 높이 — 원본 Stack처럼 착지 위치에 거의 닿아있게 최소한으로만 띄운다.
+    public float hoverGap = 0f; // 타워 꼭대기 위, 링이 멈춰서 계속 회전하며 탭을 기다리는 여유 높이 — 원본 Stack처럼 착지 위치에 정확히 닿아있게 한다 (구분은 alignmentMarker로).
     public float spawnDropHeight = 1.2f; // 호버 위치보다 이만큼 더 위에서 하강을 시작 (초반 층에만 적용)
     public float descendDuration = 0.35f; // 초반 층의 하강 시간 (초반 층에만 적용)
     public int roofModeStartLayer = 10; // 이 층수에 도달하면 하강 대기 없이 지붕링 바로 밑에서 즉시 생성
@@ -48,6 +48,11 @@ public class TowerManager : MonoBehaviour
     public float stackBurstParticleCount = 22f;
     public float cutDebrisFallDuration = 0.8f;
 
+    [Header("Alignment Marker")]
+    public float alignmentMarkerHeight = 0.03f; // 반투명 원반 두께
+    public float alignmentMarkerRadiusPadding = 0.16f; // 몸통 바깥으로 이만큼 튀어나온 얇은 띠로만 표시 (몸통 위를 덮지 않음)
+    public float alignmentMarkerAlpha = 0.22f;
+
     [Header("References")]
     public GameObject fallingRingPrefab;
     public Transform spawnAnchor;
@@ -68,6 +73,7 @@ public class TowerManager : MonoBehaviour
     int nextResetLayer;
     bool isGameOver;
     GameObject roofRingObject;
+    GameObject alignmentMarkerObject;
 
     void Start()
     {
@@ -111,6 +117,7 @@ public class TowerManager : MonoBehaviour
             if (RingSlotUtil.CountFilled(merged) <= 0)
             {
                 isGameOver = true;
+                if (alignmentMarkerObject != null) alignmentMarkerObject.SetActive(false);
                 CapRoof();
                 OnGameOver?.Invoke();
                 return;
@@ -205,6 +212,12 @@ public class TowerManager : MonoBehaviour
         float effectiveDescendDuration = Mathf.Lerp(descendDuration, 0.01f, t);
 
         UpdateRoofRing(hoverY + roofRingGap);
+        // 낙하 링이 착지 위치에 정확히 닿아있어서(hoverGap=0) 마지막으로 쌓인 층과 시각적으로
+        // 구분이 안 될 수 있으므로, 마지막 층 윗면과 낙하 링 밑면 사이(실제 틈)의 정중앙에
+        // 반투명 흰색 원반을 띄워 구분선 역할을 하게 한다.
+        float stackTopY = CurrentLayer * layerHeight - layerHeight * 0.5f;
+        float fallingRingBottomY = hoverY - layerHeight * 0.45f; // FallingRing 높이(layerHeight*0.9)의 절반
+        UpdateAlignmentMarker((stackTopY + fallingRingBottomY) * 0.5f);
 
         var spawnPos = new Vector3(spawnAnchor.position.x, hoverY + effectiveDropHeight, spawnAnchor.position.z);
 
@@ -243,6 +256,29 @@ public class TowerManager : MonoBehaviour
             mr.sharedMaterial = capMaterial != null ? capMaterial : ringMaterial;
         }
         roofRingObject.transform.localPosition = new Vector3(0f, y, 0f);
+    }
+
+    // 착지 위치와 딱 맞닿아 있는 낙하 링을 마지막으로 쌓인 층과 구분해서 볼 수 있도록,
+    // 몸통 바깥쪽으로만 살짝 튀어나온 얇은 반투명 흰색 띠를 그 경계에 띄운다.
+    // 몸통 반지름(outerRadius~innerRadius) 안쪽까지 덮으면 마지막 층의 윗면이 가려져 보이므로,
+    // 몸통보다 바깥쪽(outerRadius~outerRadius+padding) 영역에만 생기게 한다.
+    void UpdateAlignmentMarker(float y)
+    {
+        if (alignmentMarkerObject == null)
+        {
+            alignmentMarkerObject = new GameObject("AlignmentMarker");
+            alignmentMarkerObject.transform.SetParent(transform, false);
+            var mf = alignmentMarkerObject.AddComponent<MeshFilter>();
+            var mr = alignmentMarkerObject.AddComponent<MeshRenderer>();
+            mf.sharedMesh = GearRingMeshBuilder.BuildMesh(RingSlotUtil.BuildFullCircle(), new GearRingMeshBuilder.RingParams
+            {
+                outerRadius = outerRadius + alignmentMarkerRadiusPadding,
+                innerRadius = outerRadius,
+                height = alignmentMarkerHeight
+            });
+            mr.sharedMaterial = AlignmentMarkerMaterial;
+        }
+        alignmentMarkerObject.transform.localPosition = new Vector3(0f, y, 0f);
     }
 
     // 게임오버 시 지붕링을 우주정거장 덮개 크기로 확장한 뒤 타워 꼭대기로 내려 앉혀,
@@ -326,6 +362,20 @@ public class TowerManager : MonoBehaviour
                 cachedParticleMaterial = new Material(Shader.Find("Custom/ToonNPR"));
             }
             return cachedParticleMaterial;
+        }
+    }
+
+    Material cachedAlignmentMarkerMaterial;
+    Material AlignmentMarkerMaterial
+    {
+        get
+        {
+            if (cachedAlignmentMarkerMaterial == null)
+            {
+                cachedAlignmentMarkerMaterial = new Material(Shader.Find("Custom/TranslucentUnlit"));
+                cachedAlignmentMarkerMaterial.SetColor("_Color", new Color(1f, 1f, 1f, alignmentMarkerAlpha));
+            }
+            return cachedAlignmentMarkerMaterial;
         }
     }
 
