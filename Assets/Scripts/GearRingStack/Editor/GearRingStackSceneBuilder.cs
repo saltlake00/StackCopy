@@ -252,7 +252,7 @@ public static class GearRingStackSceneBuilder
         var guideButtonRT = guideButtonGO.GetComponent<RectTransform>();
         guideButtonRT.anchorMin = new Vector2(1f, 1f);
         guideButtonRT.anchorMax = new Vector2(1f, 1f);
-        guideButtonRT.anchoredPosition = new Vector2(-110f, -60f);
+        guideButtonRT.anchoredPosition = new Vector2(-130f, -90f); // 모서리에 너무 붙어있다는 피드백으로 여유를 좀 더 둠
         guideButtonRT.sizeDelta = new Vector2(180f, 56f);
         var guideButtonImg = guideButtonGO.AddComponent<Image>();
         guideButtonImg.color = new Color(1f, 1f, 1f, 0.18f);

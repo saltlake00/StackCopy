@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 public class GameManager : MonoBehaviour
@@ -38,11 +40,20 @@ public class GameManager : MonoBehaviour
         hud.guideToggleButton.onClick.RemoveListener(ToggleAlignmentGuide);
     }
 
+    static readonly List<RaycastResult> raycastResults = new List<RaycastResult>();
+
     void Update()
     {
-        if (WasTapPressedThisFrame())
+        if (WasTapPressedThisFrame(out var pos))
         {
-            OnTap();
+            // 원시 입력 폴링은 화면 어디를 눌렀는지 상관없이 무조건 탭으로 처리하기 때문에,
+            // 가이드 온오프 버튼처럼 TapCatcher보다 위에 있는 실제 UI를 누른 경우까지
+            // 게임 드롭으로 처리돼버리는 문제가 있었다 — 누른 위치에 TapCatcher가 아닌
+            // 다른 UI가 있으면(=버튼 등을 누른 것) 게임 탭으로 취급하지 않는다.
+            if (!IsPointerOverInteractiveUI(pos))
+            {
+                OnTap();
+            }
         }
     }
 
@@ -58,15 +69,40 @@ public class GameManager : MonoBehaviour
         towerManager.TryDrop();
     }
 
-    bool WasTapPressedThisFrame()
+    bool WasTapPressedThisFrame(out Vector2 position)
     {
-        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) return true;
+        position = default;
+        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            position = Mouse.current.position.ReadValue();
+            return true;
+        }
         if (Touchscreen.current == null) return false;
 
         var touches = Touchscreen.current.touches;
         for (int i = 0; i < touches.Count; i++)
         {
-            if (touches[i].press.wasPressedThisFrame) return true;
+            if (touches[i].press.wasPressedThisFrame)
+            {
+                position = touches[i].position.ReadValue();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // TapCatcher는 항상 전체 화면을 덮고 있으므로 무시하고, 그 외의(버튼 등) UI가
+    // 눌린 위치에 있으면 true를 반환한다.
+    bool IsPointerOverInteractiveUI(Vector2 position)
+    {
+        if (EventSystem.current == null) return false;
+        var pointerData = new PointerEventData(EventSystem.current) { position = position };
+        raycastResults.Clear();
+        EventSystem.current.RaycastAll(pointerData, raycastResults);
+        foreach (var result in raycastResults)
+        {
+            if (result.gameObject.GetComponent<TapCatcher>() != null) continue;
+            return true;
         }
         return false;
     }
