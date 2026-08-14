@@ -3,8 +3,6 @@ using UnityEngine;
 [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
 public class FallingRing : MonoBehaviour
 {
-    public int teethCount = 6;
-    public float dutyCycle = 0.5f;
     public float angularSpeedDegPerSec = 60f;
     public int direction = 1; // 1 = 시계방향, -1 = 반시계방향
 
@@ -23,11 +21,11 @@ public class FallingRing : MonoBehaviour
         meshFilter = GetComponent<MeshFilter>();
     }
 
+    // localPattern: 이 링의 로컬(회전 0도) 기준 슬롯 패턴 — 이미 현재 타워의 살아남은 영역과
+    // 교집합된 패턴이 넘어올 수 있다(TowerManager 참고).
     // hoverWorldY: 하강을 멈추고 탭을 기다리며 계속 회전할 목표 높이(현재 타워 꼭대기 바로 위).
-    public void Init(int teeth, float duty, float speedDegPerSec, int dir, GearRingMeshBuilder.RingParams ringParams, float hoverWorldY, float descendSeconds)
+    public void Init(bool[] localPattern, float speedDegPerSec, int dir, GearRingMeshBuilder.RingParams ringParams, float hoverWorldY, float descendSeconds)
     {
-        teethCount = teeth;
-        dutyCycle = duty;
         angularSpeedDegPerSec = speedDegPerSec;
         direction = dir;
         accumulatedRotation = 0f;
@@ -39,7 +37,7 @@ public class FallingRing : MonoBehaviour
         descendElapsed = 0f;
         descending = true;
 
-        basePattern = RingSlotUtil.BuildGearPattern(teethCount, dutyCycle);
+        basePattern = localPattern;
         meshFilter.sharedMesh = GearRingMeshBuilder.BuildMesh(basePattern, ringParams);
     }
 

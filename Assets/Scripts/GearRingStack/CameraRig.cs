@@ -1,27 +1,46 @@
 using System.Collections;
 using UnityEngine;
 
+// 원본 Stack류 게임처럼 원근 왜곡 없는 아이소메트릭(오소그래픽) 시점을 사용한다.
+// 카메라는 고정된 피치/요 각도를 유지한 채, 타워 높이를 따라가는 주시점에서
+// 그 각도 방향으로 일정 거리만큼 떨어진 위치에 머문다.
 public class CameraRig : MonoBehaviour
 {
-    public float followOffsetY = 1.2f;
-    public float followDistance = 4.5f;
+    public float pitchAngle = 32f;
+    public float yawAngle = 45f;
+    public float viewDistance = 10f;
+    public float followOffsetY = -0.6f;
+    public float orthographicSize = 5.5f;
     public float followSmoothTime = 0.25f;
 
-    public float gameOverZoomDistance = 9f;
+    public float gameOverOrthographicSize = 9f; // 덮개 바퀴 림까지 전부 들어오도록 크게 잡음
     public float gameOverOrbitSpeed = 12f;
     public float gameOverTransitionDuration = 1.4f;
 
+    Camera cam;
     float targetFollowHeight;
     Vector3 followVelocity;
     bool inGameOverMode;
+
+    void Awake()
+    {
+        cam = GetComponent<Camera>();
+        cam.orthographic = true;
+        cam.orthographicSize = orthographicSize;
+        transform.rotation = Quaternion.Euler(pitchAngle, yawAngle, 0f);
+    }
 
     void LateUpdate()
     {
         if (inGameOverMode) return;
 
-        var targetPos = new Vector3(0f, targetFollowHeight + followOffsetY, -followDistance);
+        var rot = Quaternion.Euler(pitchAngle, yawAngle, 0f);
+        var lookAtPoint = new Vector3(0f, targetFollowHeight + followOffsetY, 0f);
+        var targetPos = lookAtPoint - rot * Vector3.forward * viewDistance;
+
         transform.position = Vector3.SmoothDamp(transform.position, targetPos, ref followVelocity, followSmoothTime);
-        transform.LookAt(new Vector3(0f, targetFollowHeight + followOffsetY * 0.4f, 0f));
+        transform.rotation = rot;
+        cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, orthographicSize, Time.deltaTime * 4f);
     }
 
     public void SetFollowHeight(float height)
@@ -39,29 +58,33 @@ public class CameraRig : MonoBehaviour
     IEnumerator GameOverRevealRoutine(int finalLayer, float layerHeight)
     {
         float midHeight = finalLayer * layerHeight * 0.5f;
+        var lookAt = new Vector3(0f, midHeight, 0f);
         var startPos = transform.position;
-        float orbitAngle = 0f;
+        float startOrtho = cam.orthographicSize;
+        float orbitYaw = yawAngle;
         float elapsed = 0f;
 
         while (elapsed < gameOverTransitionDuration)
         {
             elapsed += Time.deltaTime;
             float t = Mathf.SmoothStep(0f, 1f, elapsed / gameOverTransitionDuration);
-            orbitAngle += gameOverOrbitSpeed * Time.deltaTime;
-            var dir = Quaternion.Euler(0f, orbitAngle, 0f) * Vector3.back;
-            var targetPos = new Vector3(0f, midHeight, 0f) + dir * Mathf.Lerp(followDistance, gameOverZoomDistance, t);
+            orbitYaw += gameOverOrbitSpeed * Time.deltaTime;
+            var rot = Quaternion.Euler(pitchAngle, orbitYaw, 0f);
+            var targetPos = lookAt - rot * Vector3.forward * viewDistance;
+
             transform.position = Vector3.Lerp(startPos, targetPos, t);
-            transform.LookAt(new Vector3(0f, midHeight, 0f));
+            transform.rotation = rot;
+            cam.orthographicSize = Mathf.Lerp(startOrtho, gameOverOrthographicSize, t);
             yield return null;
         }
 
         // 리빌 종료 후에도 천천히 계속 돌며 톱니/줄무늬 패턴을 한 바퀴 보여준다.
         while (true)
         {
-            orbitAngle += gameOverOrbitSpeed * 0.4f * Time.deltaTime;
-            var dir = Quaternion.Euler(0f, orbitAngle, 0f) * Vector3.back;
-            transform.position = new Vector3(0f, midHeight, 0f) + dir * gameOverZoomDistance;
-            transform.LookAt(new Vector3(0f, midHeight, 0f));
+            orbitYaw += gameOverOrbitSpeed * 0.4f * Time.deltaTime;
+            var rot = Quaternion.Euler(pitchAngle, orbitYaw, 0f);
+            transform.position = lookAt - rot * Vector3.forward * viewDistance;
+            transform.rotation = rot;
             yield return null;
         }
     }

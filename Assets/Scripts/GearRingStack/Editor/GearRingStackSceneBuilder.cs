@@ -5,6 +5,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 // Tools > Gear Ring Stack > Build Scene 메뉴 한 번으로
@@ -72,29 +74,35 @@ public static class GearRingStackSceneBuilder
         Object.DestroyImmediate(fallingRingGO);
         towerManager.fallingRingPrefab = prefab;
 
-        // 바닥 덮개도 지붕링과 같은 배율로 본체보다 넓게 튀어나오게 만들어 우주정거장 도킹 콜라 느낌을 낸다.
+        // 바닥 덮개는 지붕링의 게임오버 캡과 같은 배율로 본체보다 훨씬 넓게 튀어나오는
+        // 허브+스포크+림 구조의 우주정거장 바퀴로 만든다.
         float capThickness = towerManager.layerHeight * towerManager.capThicknessMultiplier;
         var basePlatform = new GameObject("BasePlatform");
         basePlatform.transform.SetParent(towerRoot.transform, false);
         basePlatform.transform.localPosition = new Vector3(0f, -capThickness * 0.5f, 0f);
-        var basePlatformMF = basePlatform.AddComponent<MeshFilter>();
-        var basePlatformMR = basePlatform.AddComponent<MeshRenderer>();
-        basePlatformMR.sharedMaterial = steelMat;
-        basePlatformMF.sharedMesh = GearRingMeshBuilder.BuildMesh(RingSlotUtil.BuildFullCircle(), new GearRingMeshBuilder.RingParams
+        float baseRimOuter = towerManager.outerRadius * towerManager.capOuterRadiusMultiplier;
+        WheelCapBuilder.BuildOrUpdate(basePlatform.transform, new WheelCapBuilder.WheelParams
         {
-            outerRadius = towerManager.outerRadius * towerManager.capOuterRadiusMultiplier,
-            innerRadius = towerManager.outerRadius * towerManager.capInnerRadiusMultiplier,
-            height = capThickness
-        });
+            rimOuterRadius = baseRimOuter,
+            rimInnerRadius = baseRimOuter - towerManager.capRimBandWidth,
+            rimThickness = capThickness,
+            hubRadius = towerManager.innerRadius * 0.6f,
+            hubThickness = capThickness * 1.4f,
+            spokeCount = 6,
+            spokeWidth = capThickness * 0.6f
+        }, steelMat);
 
         var camGO = new GameObject("Main Camera");
         camGO.tag = "MainCamera";
         var cam = camGO.AddComponent<Camera>();
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = bgColor;
+        cam.allowMSAA = true;
         camGO.AddComponent<AudioListener>();
         var cameraRig = camGO.AddComponent<CameraRig>();
         camGO.transform.position = new Vector3(0f, 1.2f, -4.5f);
+
+        EnableMsaa();
 
         var canvasGO = new GameObject("Canvas");
         var canvas = canvasGO.AddComponent<Canvas>();
@@ -146,6 +154,16 @@ public static class GearRingStackSceneBuilder
         Debug.Log("Gear Ring Stack 씬 생성 완료: " + ScenePath);
     }
 
+    // 각진 쐐기 메시 가장자리가 계단현상 없이 매끈하게 보이도록 URP 파이프라인 에셋에 MSAA를 켠다.
+    static void EnableMsaa()
+    {
+        if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urpAsset)
+        {
+            urpAsset.msaaSampleCount = 4;
+            EditorUtility.SetDirty(urpAsset);
+        }
+    }
+
     static void EnsureFolder(string path)
     {
         if (AssetDatabase.IsValidFolder(path)) return;
@@ -164,22 +182,19 @@ public static class GearRingStackSceneBuilder
         bool isNew = mat == null;
         if (isNew)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            // PBR 스페큘러/그라데이션 대신 2단계 명암 + 림 라이트만 쓰는 카툰풍 NPR 셰이더.
+            var shader = Shader.Find("Custom/ToonNPR");
             mat = new Material(shader);
         }
 
-        mat.color = color;
-        // 커스텀 메시 와인딩을 실제 플레이 테스트로 아직 검증하지 못했으므로 안전하게 양면 렌더링으로 시작한다.
-        mat.SetFloat("_Cull", 0f);
-        // 기본 Smoothness가 높으면 각진 박스 면마다 밝은 스페큘러가 튀어서 OKLCH 색조가
-        // 하얗게 날아가 보인다 — 채도가 그대로 드러나도록 낮춰준다.
-        mat.SetFloat("_Smoothness", 0.15f);
-        mat.SetFloat("_Metallic", 0f);
+        mat.SetColor(BaseColorId, color);
 
         if (isNew) AssetDatabase.CreateAsset(mat, path);
         else EditorUtility.SetDirty(mat);
         return mat;
     }
+
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
     static HudUI BuildHud(Transform canvasTransform, Color comboColor)
     {

@@ -12,17 +12,17 @@ public class TowerManager : MonoBehaviour
     public float layerHeight = 0.35f;
 
     [Header("Cap / Station Look")]
-    public float capOuterRadiusMultiplier = 2.0f; // 타워 본체 외경 대비, 위아래 덮개 링이 얼마나 넓게 튀어나올지
-    public float capInnerRadiusMultiplier = 0.75f; // 덮개 링이 본체와 자연스럽게 이어지도록 약간 겹치게 시작하는 지점
-    public float capThicknessMultiplier = 0.5f; // layerHeight 대비 덮개 두께 (본체 층보다 얇은 플랜지 느낌)
+    public float capOuterRadiusMultiplier = 4.0f; // 타워 본체 외경 대비, 덮개 바퀴 림이 얼마나 거대하게 튀어나올지
+    public float capRimBandWidth = 0.4f; // 림의 반지름 방향 폭(두께) — 아무리 크게 키워도 이 값은 얇게 유지해 판이 아닌 띠 형태로 보이게 함
+    public float capThicknessMultiplier = 0.5f; // layerHeight 대비 덮개 두께 (축 방향)
 
     [Header("Difficulty")]
     public float baseAngularSpeed = 60f;
     public float speedIncreasePerLayer = 3f;
-    public int baseTeethCount = 6;
+    public int baseTeethCount = 2; // 마주보는 큼직한 이빨 2개로 시작 (예: 150도 이빨 + 30도 틈)
     public int teethIncreaseEveryLayers = 15;
-    public float dutyCycleStart = 0.6f;
-    public float dutyCycleEnd = 0.4f;
+    public float dutyCycleStart = 0.83f; // 150도/180도 = 0.83
+    public float dutyCycleEnd = 0.55f;
     public int dutyCycleRampLayers = 60;
 
     [Header("Spawn / Descend")]
@@ -143,6 +143,14 @@ public class TowerManager : MonoBehaviour
         float rampT = dutyCycleRampLayers > 0 ? Mathf.Clamp01((float)CurrentLayer / dutyCycleRampLayers) : 1f;
         float duty = Mathf.Lerp(dutyCycleStart, dutyCycleEnd, rampT);
 
+        // 새 이빨 패턴을 지금 살아남은 영역과 미리 교집합해서, 막 떨어지기 시작한 링이
+        // "아래 영역"과 이미 같은 윤곽을 공유하도록 한다 — 빨리 탭할수록(회전 0도에 가까울수록)
+        // 아래와 매끈하게 이어지는 결과가 나온다. 교집합이 0이 되는 극단적인 경우에만
+        // 원본 이빨 패턴으로 폴백해 플레이가 막히지 않게 한다.
+        var freshTeeth = RingSlotUtil.BuildGearPattern(teeth, duty);
+        var croppedPattern = RingSlotUtil.And(currentPattern, freshTeeth);
+        var fallingPattern = RingSlotUtil.CountFilled(croppedPattern) > 0 ? croppedPattern : freshTeeth;
+
         float hoverY = CurrentLayer * layerHeight + layerHeight + hoverGap;
 
         // 층이 쌓일수록 하강 거리/시간을 0에 가깝게 줄여, roofModeStartLayer에 도달하면
@@ -157,7 +165,7 @@ public class TowerManager : MonoBehaviour
 
         var go = Instantiate(fallingRingPrefab, spawnPos, Quaternion.identity, transform);
         activeRing = go.GetComponent<FallingRing>();
-        activeRing.Init(teeth, duty, speed, direction, new GearRingMeshBuilder.RingParams
+        activeRing.Init(fallingPattern, speed, direction, new GearRingMeshBuilder.RingParams
         {
             outerRadius = outerRadius,
             innerRadius = innerRadius,
@@ -206,13 +214,21 @@ public class TowerManager : MonoBehaviour
             return;
         }
 
-        var mf = roofRingObject.GetComponent<MeshFilter>();
-        mf.sharedMesh = GearRingMeshBuilder.BuildMesh(RingSlotUtil.BuildFullCircle(), new GearRingMeshBuilder.RingParams
+        // 평소엔 단순 링이던 지붕링을, 게임오버 순간 허브+스포크+림을 가진
+        // 우주정거장 바퀴 구조로 교체한다.
+        roofRingObject.GetComponent<MeshRenderer>().enabled = false;
+        var wheelMaterial = capMaterial != null ? capMaterial : ringMaterial;
+        float rimOuter = outerRadius * capOuterRadiusMultiplier;
+        WheelCapBuilder.BuildOrUpdate(roofRingObject.transform, new WheelCapBuilder.WheelParams
         {
-            outerRadius = outerRadius * capOuterRadiusMultiplier,
-            innerRadius = outerRadius * capInnerRadiusMultiplier,
-            height = capThickness
-        });
+            rimOuterRadius = rimOuter,
+            rimInnerRadius = rimOuter - capRimBandWidth,
+            rimThickness = capThickness,
+            hubRadius = innerRadius * 0.6f,
+            hubThickness = capThickness * 1.4f,
+            spokeCount = 6,
+            spokeWidth = capThickness * 0.6f
+        }, wheelMaterial);
 
         StartCoroutine(CapRoofRoutine(targetY));
     }
@@ -241,7 +257,6 @@ public class TowerManager : MonoBehaviour
     static void SetInstanceColor(MeshRenderer mr, Color color)
     {
         var instanceMat = new Material(mr.sharedMaterial);
-        instanceMat.color = color;
         instanceMat.SetColor(BaseColorId, color);
         mr.material = instanceMat;
     }
@@ -268,8 +283,8 @@ public class TowerManager : MonoBehaviour
             if (cachedParticleMaterial == null)
             {
                 // URP 파티클 전용 셰이더 이름은 버전에 따라 달라 Shader.Find가 실패하며 마젠타(누락 셰이더)로
-                // 보이는 경우가 있었다 — 프로젝트 전반에서 이미 정상 렌더링이 확인된 URP Lit로 통일한다.
-                cachedParticleMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                // 보이는 경우가 있었다 — 몸통/덮개와 같은 톤을 쓰는 커스텀 NPR 셰이더로 통일한다.
+                cachedParticleMaterial = new Material(Shader.Find("Custom/ToonNPR"));
             }
             return cachedParticleMaterial;
         }

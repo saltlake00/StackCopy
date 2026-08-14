@@ -103,7 +103,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c22892df87dadb4aafc2f3ff1373f88, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FallingRing
-  teethCount: 6
-  dutyCycle: 0.5
   angularSpeedDegPerSec: 60
   direction: 1
