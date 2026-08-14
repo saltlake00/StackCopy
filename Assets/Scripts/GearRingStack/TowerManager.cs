@@ -18,12 +18,12 @@ public class TowerManager : MonoBehaviour
 
     [Header("Difficulty")]
     public float baseAngularSpeed = 60f;
-    public float speedIncreasePerLayer = 3f;
+    public float speedIncreasePerLayer = 1.2f; // 진행 속도(회전 가속) 대비 판정이 너무 빡빡하다는 피드백으로 3 -> 1.2로 완화
     public int baseTeethCount = 2; // 마주보는 큼직한 이빨 2개로 시작 (예: 150도 이빨 + 30도 틈)
-    public int teethIncreaseEveryLayers = 15;
+    public int teethIncreaseEveryLayers = 20; // 15 -> 20으로 늘려 이빨이 더 천천히 잘게 나뉘게 함
     public float dutyCycleStart = 0.83f; // 150도/180도 = 0.83
-    public float dutyCycleEnd = 0.55f;
-    public int dutyCycleRampLayers = 60;
+    public float dutyCycleEnd = 0.62f; // 0.55 -> 0.62로 올려 최소 이빨 폭(판정 허용치)을 더 넉넉하게 유지
+    public int dutyCycleRampLayers = 90; // 60 -> 90으로 늘려 이빨이 얇아지는 속도를 늦춤
 
     [Header("Spawn / Descend")]
     public float hoverGap = 0f; // 타워 꼭대기 위, 링이 멈춰서 계속 회전하며 탭을 기다리는 여유 높이 — 원본 Stack처럼 착지 위치에 정확히 닿아있게 한다 (구분은 alignmentMarker로).
@@ -33,8 +33,8 @@ public class TowerManager : MonoBehaviour
     public float roofRingGap = 2.4f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이 (쌓을 링이 덮개에 가려 안 보이지 않도록 충분히 띄움)
 
     [Header("Ring Reset")]
-    public int ringResetIntervalMin = 10; // 이 층수~아래 값 사이마다 무작위로 링을 완전히 새로 초기화
-    public int ringResetIntervalMax = 20;
+    public int ringResetIntervalMin = 8; // 이 층수~아래 값 사이마다 무작위로 링을 완전히 새로 초기화 (10~20 -> 8~16로 더 자주 리셋해 숨 쉴 틈을 줌)
+    public int ringResetIntervalMax = 16;
 
     [Header("Layer Color Gradient (OKLCH)")]
     public float layerBaseHue = 55f; // 시작 색상각 — 노랑/주황은 예시일 뿐, 층이 쌓이면서 전체 색상환을 서서히 순환한다
@@ -49,8 +49,9 @@ public class TowerManager : MonoBehaviour
     public float cutDebrisFallDuration = 0.8f;
 
     [Header("Alignment Marker")]
+    public bool showAlignmentMarker = true; // 끄면 마지막 층과 낙하 링 사이 구분선을 표시하지 않음
     public float alignmentMarkerHeight = 0.03f; // 반투명 원반 두께
-    public float alignmentMarkerRadiusPadding = 0.16f; // 몸통 바깥으로 이만큼 튀어나온 얇은 띠로만 표시 (몸통 위를 덮지 않음)
+    public float alignmentMarkerRadiusPadding = 0.05f; // 몸통 바깥으로 이만큼 튀어나온 얇은 선으로만 표시 (0.16 -> 0.05로 더 얇게)
     public float alignmentMarkerAlpha = 0.22f;
 
     [Header("References")]
@@ -264,6 +265,12 @@ public class TowerManager : MonoBehaviour
     // 몸통보다 바깥쪽(outerRadius~outerRadius+padding) 영역에만 생기게 한다.
     void UpdateAlignmentMarker(float y)
     {
+        if (!showAlignmentMarker)
+        {
+            if (alignmentMarkerObject != null) alignmentMarkerObject.SetActive(false);
+            return;
+        }
+
         if (alignmentMarkerObject == null)
         {
             alignmentMarkerObject = new GameObject("AlignmentMarker");
@@ -278,6 +285,7 @@ public class TowerManager : MonoBehaviour
             });
             mr.sharedMaterial = AlignmentMarkerMaterial;
         }
+        alignmentMarkerObject.SetActive(true);
         alignmentMarkerObject.transform.localPosition = new Vector3(0f, y, 0f);
     }
 
