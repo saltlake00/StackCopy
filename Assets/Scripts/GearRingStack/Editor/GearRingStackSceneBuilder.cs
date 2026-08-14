@@ -139,12 +139,16 @@ public static class GearRingStackSceneBuilder
 
         var hud = BuildHud(canvasGO.transform, comboColor);
         var gameOverUI = BuildGameOverUI(canvasGO.transform, accentColor);
+        // 시작 화면은 맨 나중에(계층상 가장 위에) 추가해서, 씬이 막 시작됐을 때 HUD/탭캐처보다
+        // 위에서 화면 전체를 덮고 있다가 시작 버튼을 누르면 사라지도록 한다.
+        var startScreenUI = BuildStartScreenUI(canvasGO.transform, accentColor);
 
         var gmGO = new GameObject("GameManager");
         var gm = gmGO.AddComponent<GameManager>();
         gm.towerManager = towerManager;
         gm.hud = hud;
         gm.gameOverUI = gameOverUI;
+        gm.startScreenUI = startScreenUI;
         gm.cameraRig = cameraRig;
         tapCatcher.gameManager = gm;
         // 가이드 버튼의 onClick 리스너는 여기서 걸지 않는다 — 에디터 시점에 AddListener로 걸면
@@ -221,11 +225,12 @@ public static class GearRingStackSceneBuilder
         hudRT.offsetMax = Vector2.zero;
         var hud = hudGO.AddComponent<HudUI>();
 
+        // 화면 맨 위쪽 끝에 너무 붙어있어서 보기 힘들다는 피드백으로 아래쪽으로 좀 더 내림(-90 -> -180).
         var layerText = CreateText(hudGO.transform, "LayerText", "0", 64, TextAnchor.MiddleCenter);
         var layerRT = layerText.rectTransform;
         layerRT.anchorMin = new Vector2(0.5f, 1f);
         layerRT.anchorMax = new Vector2(0.5f, 1f);
-        layerRT.anchoredPosition = new Vector2(0f, -90f);
+        layerRT.anchoredPosition = new Vector2(0f, -180f);
         layerRT.sizeDelta = new Vector2(400f, 100f);
 
         var comboGO = new GameObject("ComboGroup", typeof(RectTransform));
@@ -235,7 +240,7 @@ public static class GearRingStackSceneBuilder
         var comboRT = comboGO.GetComponent<RectTransform>();
         comboRT.anchorMin = new Vector2(0.5f, 1f);
         comboRT.anchorMax = new Vector2(0.5f, 1f);
-        comboRT.anchoredPosition = new Vector2(0f, -210f);
+        comboRT.anchoredPosition = new Vector2(0f, -300f);
         comboRT.sizeDelta = new Vector2(400f, 60f);
 
         var comboText = CreateText(comboGO.transform, "ComboText", "PERFECT x0", 32, TextAnchor.MiddleCenter);
@@ -316,6 +321,52 @@ public static class GearRingStackSceneBuilder
         // 동기적으로 실행되므로, GameOverUI.Awake()의 panel.SetActive(false)가 Show()의 활성화를 곧바로
         // 되돌려버린다. 대신 Awake()가 정상적으로 씬 시작 시 한 번 실행되도록 활성 상태로 두고 맡긴다.
         return gameOverUI;
+    }
+
+    // 게임 시작 시 플레이 화면(이미 회전 중인 낙하 링 등) 위에 반투명하게 겹쳐서 보여주는
+    // 타이틀 + 시작 버튼 오버레이. 시작을 누르면 패널만 사라지고 뒤에 있던 플레이 화면을
+    // 그대로 이어서 할 수 있다(별도 씬 전환 없음).
+    static StartScreenUI BuildStartScreenUI(Transform canvasTransform, Color accentColor)
+    {
+        var panelGO = new GameObject("StartScreenPanel", typeof(RectTransform));
+        panelGO.transform.SetParent(canvasTransform, false);
+        var panelRT = panelGO.GetComponent<RectTransform>();
+        panelRT.anchorMin = Vector2.zero;
+        panelRT.anchorMax = Vector2.one;
+        panelRT.offsetMin = Vector2.zero;
+        panelRT.offsetMax = Vector2.zero;
+        var panelImg = panelGO.AddComponent<Image>();
+        panelImg.color = new Color(0f, 0f, 0f, 0.55f); // 반투명 — 뒤의 플레이 화면이 살짝 보임
+
+        var titleText = CreateText(panelGO.transform, "TitleText", "링 스택", 56, TextAnchor.MiddleCenter);
+        titleText.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+        titleText.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        titleText.rectTransform.anchoredPosition = new Vector2(0f, 120f);
+        titleText.rectTransform.sizeDelta = new Vector2(900f, 160f);
+
+        var buttonGO = new GameObject("StartButton", typeof(RectTransform));
+        buttonGO.transform.SetParent(panelGO.transform, false);
+        var buttonRT = buttonGO.GetComponent<RectTransform>();
+        buttonRT.anchorMin = new Vector2(0.5f, 0.5f);
+        buttonRT.anchorMax = new Vector2(0.5f, 0.5f);
+        buttonRT.anchoredPosition = new Vector2(0f, -60f);
+        buttonRT.sizeDelta = new Vector2(260f, 88f);
+        var buttonImg = buttonGO.AddComponent<Image>();
+        buttonImg.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.55f); // 버튼도 반투명
+        var button = buttonGO.AddComponent<Button>();
+
+        var buttonText = CreateText(buttonGO.transform, "Text", "시작", 34, TextAnchor.MiddleCenter);
+        buttonText.rectTransform.anchorMin = Vector2.zero;
+        buttonText.rectTransform.anchorMax = Vector2.one;
+        buttonText.rectTransform.offsetMin = Vector2.zero;
+        buttonText.rectTransform.offsetMax = Vector2.zero;
+
+        var startScreenUI = panelGO.AddComponent<StartScreenUI>();
+        startScreenUI.panel = panelGO;
+        startScreenUI.startButton = button;
+        // GameOverPanel과 달리 이 패널은 시작부터 활성 상태로 보여야 하므로 SetActive(false)를 하지 않는다
+        // (StartScreenUI에는 그런 로직이 없음 — Show/Hide 없이 씬 시작 시 항상 켜져 있다가 버튼으로만 꺼짐).
+        return startScreenUI;
     }
 
     static Text CreateText(Transform parent, string name, string content, int fontSize, TextAnchor anchor)

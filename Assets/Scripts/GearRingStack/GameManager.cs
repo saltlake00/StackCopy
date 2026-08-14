@@ -8,10 +8,13 @@ public class GameManager : MonoBehaviour
     public TowerManager towerManager;
     public HudUI hud;
     public GameOverUI gameOverUI;
+    public StartScreenUI startScreenUI;
     public CameraRig cameraRig;
 
-    enum State { Playing, GameOver }
-    State state = State.Playing;
+    const string GuidePrefKey = "GearRingStack_ShowAlignmentGuide";
+
+    enum State { WaitingToStart, Playing, GameOver }
+    State state = State.WaitingToStart;
     int combo;
     int lastTapHandledFrame = -1;
 
@@ -19,10 +22,13 @@ public class GameManager : MonoBehaviour
     {
         towerManager.OnLayerPlaced += HandleLayerPlaced;
         towerManager.OnGameOver += HandleGameOver;
+        startScreenUI.OnStartPressed += HandleStartPressed;
         // 에디터(씬 빌드) 시점에 AddListener로 걸어둔 버튼 클릭 리스너는 "런타임(비영속)" 리스너라
         // 씬이 저장/리로드되면 사라진다 — 재시작(씬 리로드) 후에도 항상 정상 동작하도록,
         // 이벤트 구독과 마찬가지로 매번 Play 시작 시 여기서 직접 건다.
         hud.guideToggleButton.onClick.AddListener(ToggleAlignmentGuide);
+        // 가이드 온오프 설정은 재시작(씬 리로드)/재실행 후에도 유지되도록 PlayerPrefs에 저장해둔다.
+        towerManager.showAlignmentMarker = PlayerPrefs.GetInt(GuidePrefKey, 1) == 1;
         hud.SetGuideButtonState(towerManager.showAlignmentMarker);
     }
 
@@ -31,12 +37,20 @@ public class GameManager : MonoBehaviour
     {
         towerManager.showAlignmentMarker = !towerManager.showAlignmentMarker;
         hud.SetGuideButtonState(towerManager.showAlignmentMarker);
+        PlayerPrefs.SetInt(GuidePrefKey, towerManager.showAlignmentMarker ? 1 : 0);
+        PlayerPrefs.Save();
+    }
+
+    void HandleStartPressed()
+    {
+        state = State.Playing;
     }
 
     void OnDisable()
     {
         towerManager.OnLayerPlaced -= HandleLayerPlaced;
         towerManager.OnGameOver -= HandleGameOver;
+        startScreenUI.OnStartPressed -= HandleStartPressed;
         hud.guideToggleButton.onClick.RemoveListener(ToggleAlignmentGuide);
     }
 
