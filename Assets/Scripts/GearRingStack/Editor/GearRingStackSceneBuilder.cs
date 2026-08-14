@@ -45,6 +45,7 @@ public static class GearRingStackSceneBuilder
         towerManager.layerParent = layerParent.transform;
         towerManager.spawnAnchor = spawnAnchor.transform;
         towerManager.ringMaterial = accentMat;
+        towerManager.capMaterial = steelMat;
 
         var fallingRingGO = new GameObject("FallingRing");
         fallingRingGO.AddComponent<MeshFilter>();
