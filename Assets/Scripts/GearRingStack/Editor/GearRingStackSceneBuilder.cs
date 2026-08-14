@@ -23,13 +23,26 @@ public static class GearRingStackSceneBuilder
 
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-        var steelMat = CreateMaterial("SteelBody", new Color(0.66f, 0.70f, 0.75f));
-        var accentMat = CreateMaterial("AccentRing", new Color(0.18f, 0.9f, 0.77f));
+        // OKLCH(명도, 채도, 색상각)로 통일한 팔레트 — 어두운 배경 대비 채도 높은 액센트로
+        // 밋밋하고 칙칙해 보이던 기본 회색/스카이박스 조합을 대체한다.
+        var bgColor = OklchColor.ToColor(0.16f, 0.05f, 264f);
+        var ambientColor = OklchColor.ToColor(0.18f, 0.03f, 250f);
+        var lightColor = OklchColor.ToColor(0.93f, 0.05f, 75f);
+        var steelColor = OklchColor.ToColor(0.80f, 0.02f, 240f);
+        var accentColor = OklchColor.ToColor(0.70f, 0.22f, 190f);
+        var comboColor = OklchColor.ToColor(0.80f, 0.18f, 70f);
+
+        var steelMat = CreateMaterial("SteelBody", steelColor);
+        var accentMat = CreateMaterial("AccentRing", accentColor);
+
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+        RenderSettings.ambientLight = ambientColor;
 
         var lightGO = new GameObject("Directional Light");
         var light = lightGO.AddComponent<Light>();
         light.type = LightType.Directional;
-        light.intensity = 1.1f;
+        light.color = lightColor;
+        light.intensity = 0.9f;
         lightGO.transform.rotation = Quaternion.Euler(55f, -30f, 0f);
 
         var towerRoot = new GameObject("TowerRoot");
@@ -57,22 +70,26 @@ public static class GearRingStackSceneBuilder
         Object.DestroyImmediate(fallingRingGO);
         towerManager.fallingRingPrefab = prefab;
 
+        // 바닥 덮개도 지붕링과 같은 배율로 본체보다 넓게 튀어나오게 만들어 우주정거장 도킹 콜라 느낌을 낸다.
+        float capThickness = towerManager.layerHeight * towerManager.capThicknessMultiplier;
         var basePlatform = new GameObject("BasePlatform");
         basePlatform.transform.SetParent(towerRoot.transform, false);
-        basePlatform.transform.localPosition = new Vector3(0f, -towerManager.layerHeight, 0f);
+        basePlatform.transform.localPosition = new Vector3(0f, -capThickness * 0.5f, 0f);
         var basePlatformMF = basePlatform.AddComponent<MeshFilter>();
         var basePlatformMR = basePlatform.AddComponent<MeshRenderer>();
         basePlatformMR.sharedMaterial = steelMat;
         basePlatformMF.sharedMesh = GearRingMeshBuilder.BuildMesh(RingSlotUtil.BuildFullCircle(), new GearRingMeshBuilder.RingParams
         {
-            outerRadius = towerManager.outerRadius,
-            innerRadius = towerManager.innerRadius,
-            height = towerManager.layerHeight
+            outerRadius = towerManager.outerRadius * towerManager.capOuterRadiusMultiplier,
+            innerRadius = towerManager.outerRadius * towerManager.capInnerRadiusMultiplier,
+            height = capThickness
         });
 
         var camGO = new GameObject("Main Camera");
         camGO.tag = "MainCamera";
-        camGO.AddComponent<Camera>();
+        var cam = camGO.AddComponent<Camera>();
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = bgColor;
         camGO.AddComponent<AudioListener>();
         var cameraRig = camGO.AddComponent<CameraRig>();
         camGO.transform.position = new Vector3(0f, 1.2f, -4.5f);
@@ -89,8 +106,8 @@ public static class GearRingStackSceneBuilder
         eventSystemGO.AddComponent<EventSystem>();
         eventSystemGO.AddComponent<InputSystemUIInputModule>();
 
-        var hud = BuildHud(canvasGO.transform);
-        var gameOverUI = BuildGameOverUI(canvasGO.transform);
+        var hud = BuildHud(canvasGO.transform, comboColor);
+        var gameOverUI = BuildGameOverUI(canvasGO.transform, accentColor);
 
         var gmGO = new GameObject("GameManager");
         var gm = gmGO.AddComponent<GameManager>();
@@ -124,19 +141,31 @@ public static class GearRingStackSceneBuilder
 
     static Material CreateMaterial(string name, Color color)
     {
+        // 씬을 다시 빌드할 때마다 팔레트를 조정한 값이 반영되도록, 이미 존재하는 머티리얼 에셋도
+        // 속성을 갱신한다 (기존 에셋을 그대로 반환만 하면 색/스무스니스 튜닝이 재적용되지 않는다).
         var path = $"{MaterialFolder}/{name}.mat";
-        var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (existing != null) return existing;
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        bool isNew = mat == null;
+        if (isNew)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            mat = new Material(shader);
+        }
 
-        var shader = Shader.Find("Universal Render Pipeline/Lit");
-        var mat = new Material(shader) { color = color };
+        mat.color = color;
         // 커스텀 메시 와인딩을 실제 플레이 테스트로 아직 검증하지 못했으므로 안전하게 양면 렌더링으로 시작한다.
         mat.SetFloat("_Cull", 0f);
-        AssetDatabase.CreateAsset(mat, path);
+        // 기본 Smoothness가 높으면 각진 박스 면마다 밝은 스페큘러가 튀어서 OKLCH 색조가
+        // 하얗게 날아가 보인다 — 채도가 그대로 드러나도록 낮춰준다.
+        mat.SetFloat("_Smoothness", 0.25f);
+        mat.SetFloat("_Metallic", 0f);
+
+        if (isNew) AssetDatabase.CreateAsset(mat, path);
+        else EditorUtility.SetDirty(mat);
         return mat;
     }
 
-    static HudUI BuildHud(Transform canvasTransform)
+    static HudUI BuildHud(Transform canvasTransform, Color comboColor)
     {
         var hudGO = new GameObject("HUD", typeof(RectTransform));
         hudGO.transform.SetParent(canvasTransform, false);
@@ -164,7 +193,7 @@ public static class GearRingStackSceneBuilder
         comboText.rectTransform.anchorMax = Vector2.one;
         comboText.rectTransform.offsetMin = Vector2.zero;
         comboText.rectTransform.offsetMax = Vector2.zero;
-        comboText.color = new Color(1f, 0.7f, 0.22f);
+        comboText.color = comboColor;
 
         hud.layerText = layerText;
         hud.comboText = comboText;
@@ -172,7 +201,7 @@ public static class GearRingStackSceneBuilder
         return hud;
     }
 
-    static GameOverUI BuildGameOverUI(Transform canvasTransform)
+    static GameOverUI BuildGameOverUI(Transform canvasTransform, Color accentColor)
     {
         var panelGO = new GameObject("GameOverPanel", typeof(RectTransform));
         panelGO.transform.SetParent(canvasTransform, false);
@@ -198,7 +227,7 @@ public static class GearRingStackSceneBuilder
         buttonRT.anchoredPosition = new Vector2(0f, -40f);
         buttonRT.sizeDelta = new Vector2(220f, 64f);
         var buttonImg = buttonGO.AddComponent<Image>();
-        buttonImg.color = new Color(0.18f, 0.9f, 0.77f);
+        buttonImg.color = accentColor;
         var button = buttonGO.AddComponent<Button>();
 
         var buttonText = CreateText(buttonGO.transform, "Text", "RESTART", 24, TextAnchor.MiddleCenter);

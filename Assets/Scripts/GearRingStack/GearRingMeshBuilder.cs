@@ -61,6 +61,9 @@ public static class GearRingMeshBuilder
             ? UnityEngine.Rendering.IndexFormat.UInt32
             : UnityEngine.Rendering.IndexFormat.UInt16;
         mesh.CombineMeshes(combines.ToArray(), true, true);
+        // 각 조각의 스케일이 축마다 달라서(비균등 스케일) CombineMeshes가 그대로 옮긴 노멀은
+        // 실제 면과 어긋나 조명이 밋밋/뿌옇게 보일 수 있다 — 결합된 형태 기준으로 다시 계산한다.
+        mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         return mesh;
     }

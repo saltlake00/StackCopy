@@ -11,6 +11,11 @@ public class TowerManager : MonoBehaviour
     public float innerRadius = 0.55f;
     public float layerHeight = 0.35f;
 
+    [Header("Cap / Station Look")]
+    public float capOuterRadiusMultiplier = 2.0f; // 타워 본체 외경 대비, 위아래 덮개 링이 얼마나 넓게 튀어나올지
+    public float capInnerRadiusMultiplier = 0.75f; // 덮개 링이 본체와 자연스럽게 이어지도록 약간 겹치게 시작하는 지점
+    public float capThicknessMultiplier = 0.5f; // layerHeight 대비 덮개 두께 (본체 층보다 얇은 플랜지 느낌)
+
     [Header("Difficulty")]
     public float baseAngularSpeed = 60f;
     public float speedIncreasePerLayer = 3f;
@@ -27,6 +32,17 @@ public class TowerManager : MonoBehaviour
     public int roofModeStartLayer = 10; // 이 층수에 도달하면 하강 대기 없이 지붕링 바로 밑에서 즉시 생성
     public float roofRingGap = 0.6f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이
 
+    [Header("Layer Color Gradient (OKLCH)")]
+    public float layerBaseHue = 205f; // 오실레이션 중심 색상각 (청록~파랑 계열)
+    public float layerHueRange = 70f; // 오실레이션 폭(도) — 이 범위를 절대 벗어나지 않아 항상 조화로운 톤 유지
+    public float layerHueCycleLayers = 24f; // 이 층수마다 한 번 왕복 — 값이 클수록 더 천천히, 살짝씩 변한다
+    public float layerLightness = 0.66f;
+    public float layerChroma = 0.22f;
+
+    [Header("Effects")]
+    public float stackBurstParticleCount = 22f;
+    public float cutDebrisFallDuration = 0.8f;
+
     [Header("References")]
     public GameObject fallingRingPrefab;
     public Transform spawnAnchor;
@@ -38,6 +54,8 @@ public class TowerManager : MonoBehaviour
 
     public event Action<int, JudgementResult> OnLayerPlaced;
     public event Action OnGameOver;
+
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
     bool[] currentPattern;
     FallingRing activeRing;
@@ -70,15 +88,36 @@ public class TowerManager : MonoBehaviour
         }
 
         bool perfect = RingSlotUtil.SequenceEqual(merged, currentPattern);
+        var removed = BuildRemovedPattern(currentPattern, merged);
         currentPattern = merged;
-        PlaceLayerMesh(currentPattern, CurrentLayer);
+
+        Color layerColor = GetLayerColor(CurrentLayer);
+        PlaceLayerMesh(currentPattern, CurrentLayer, layerColor);
+        SpawnStackBurst(CurrentLayer * layerHeight + layerHeight * 0.5f, layerColor);
+        SpawnCutDebris(removed, CurrentLayer * layerHeight, layerColor);
 
         CurrentLayer++;
         OnLayerPlaced?.Invoke(CurrentLayer, perfect ? JudgementResult.Perfect : JudgementResult.Good);
         SpawnNextRing();
     }
 
-    void PlaceLayerMesh(bool[] pattern, int layerIndex)
+    static bool[] BuildRemovedPattern(bool[] before, bool[] after)
+    {
+        var removed = new bool[before.Length];
+        for (int i = 0; i < before.Length; i++) removed[i] = before[i] && !after[i];
+        return removed;
+    }
+
+    // 색상각을 무한 증가시키지 않고 layerHueRange 폭 안에서만 사인파로 오가게 해서,
+    // 층이 아무리 많이 쌓여도 무관한 색(예: 빨강/핑크)으로 번지지 않고 항상 조화로운 톤을 유지한다.
+    Color GetLayerColor(int layerIndex)
+    {
+        float phase = layerHueCycleLayers > 0f ? (layerIndex / layerHueCycleLayers) * Mathf.PI * 2f : 0f;
+        float hue = layerBaseHue + layerHueRange * 0.5f * Mathf.Sin(phase);
+        return OklchColor.ToColor(layerLightness, layerChroma, hue);
+    }
+
+    void PlaceLayerMesh(bool[] pattern, int layerIndex, Color color)
     {
         var go = new GameObject($"Layer_{layerIndex}");
         go.transform.SetParent(layerParent, false);
@@ -93,6 +132,9 @@ public class TowerManager : MonoBehaviour
             height = layerHeight
         });
         mr.sharedMaterial = ringMaterial;
+        SetInstanceColor(mr, color);
+
+        StartCoroutine(PopScaleRoutine(go.transform));
     }
 
     void SpawnNextRing()
@@ -124,9 +166,10 @@ public class TowerManager : MonoBehaviour
             height = layerHeight * 0.9f
         }, hoverY, effectiveDescendDuration);
 
-        if (ringMaterial != null && go.TryGetComponent<MeshRenderer>(out var mr))
+        if (go.TryGetComponent<MeshRenderer>(out var mr))
         {
             mr.sharedMaterial = ringMaterial;
+            SetInstanceColor(mr, GetLayerColor(CurrentLayer)); // 다음에 놓일 층의 색을 미리 보여준다
         }
     }
 
@@ -140,9 +183,9 @@ public class TowerManager : MonoBehaviour
             var mr = roofRingObject.AddComponent<MeshRenderer>();
             mf.sharedMesh = GearRingMeshBuilder.BuildMesh(RingSlotUtil.BuildFullCircle(), new GearRingMeshBuilder.RingParams
             {
-                outerRadius = outerRadius,
-                innerRadius = innerRadius,
-                height = layerHeight
+                outerRadius = outerRadius * capOuterRadiusMultiplier,
+                innerRadius = outerRadius * capInnerRadiusMultiplier,
+                height = layerHeight * capThicknessMultiplier
             });
             mr.sharedMaterial = capMaterial != null ? capMaterial : ringMaterial;
         }
@@ -150,9 +193,12 @@ public class TowerManager : MonoBehaviour
     }
 
     // 게임오버 시 지붕링을 타워 꼭대기로 내려 앉혀, 바닥과 짝을 이루는 "뚜껑"으로 마무리한다.
+    // 덮개 두께가 층 두께보다 얇으므로, 덮개 아랫면이 마지막 층 윗면(CurrentLayer * layerHeight)에
+    // 정확히 맞닿도록 두께의 절반만큼 위로 올려서 배치한다.
     void CapRoof()
     {
-        float targetY = CurrentLayer * layerHeight;
+        float capThickness = layerHeight * capThicknessMultiplier;
+        float targetY = CurrentLayer * layerHeight + capThickness * 0.5f;
         if (roofRingObject == null)
         {
             UpdateRoofRing(targetY);
@@ -178,5 +224,134 @@ public class TowerManager : MonoBehaviour
         var finalPos = roofRingObject.transform.localPosition;
         finalPos.y = targetY;
         roofRingObject.transform.localPosition = finalPos;
+    }
+
+    // MaterialPropertyBlock 오버라이드는 SRP 배칭 환경에서 반영되지 않는 경우가 있어,
+    // 확실하게 렌더링에 반영되도록 렌더러 전용 머티리얼 인스턴스를 만들어 색을 입힌다.
+    static void SetInstanceColor(MeshRenderer mr, Color color)
+    {
+        var instanceMat = new Material(mr.sharedMaterial);
+        instanceMat.color = color;
+        instanceMat.SetColor(BaseColorId, color);
+        mr.material = instanceMat;
+    }
+
+    IEnumerator PopScaleRoutine(Transform t)
+    {
+        const float duration = 0.18f;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float scale = Mathf.Lerp(1.12f, 1f, elapsed / duration);
+            t.localScale = new Vector3(scale, 1f, scale); // Y는 그대로 둬서 두께가 왜곡되지 않게 한다
+            yield return null;
+        }
+        t.localScale = Vector3.one;
+    }
+
+    static Material cachedParticleMaterial;
+    static Material ParticleMaterial
+    {
+        get
+        {
+            if (cachedParticleMaterial == null)
+            {
+                // URP 파티클 전용 셰이더 이름은 버전에 따라 달라 Shader.Find가 실패하며 마젠타(누락 셰이더)로
+                // 보이는 경우가 있었다 — 프로젝트 전반에서 이미 정상 렌더링이 확인된 URP Lit로 통일한다.
+                cachedParticleMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            }
+            return cachedParticleMaterial;
+        }
+    }
+
+    void SpawnStackBurst(float atHeight, Color color)
+    {
+        var go = new GameObject("StackBurst");
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = new Vector3(0f, atHeight, 0f);
+
+        var ps = go.AddComponent<ParticleSystem>();
+        // 새로 추가된 ParticleSystem은 playOnAwake로 즉시 재생을 시작하므로,
+        // duration 등 main 모듈 값을 바꾸기 전에 반드시 멈춰야 경고 없이 설정할 수 있다.
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        ps.GetComponent<ParticleSystemRenderer>().material = ParticleMaterial;
+
+        var main = ps.main;
+        const float lifetime = 0.45f;
+        main.duration = 0.3f;
+        main.loop = false;
+        main.startLifetime = lifetime;
+        main.startSpeed = 2.2f;
+        main.startSize = 0.05f;
+        main.startColor = color;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.gravityModifier = 1.2f;
+
+        var emission = ps.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, stackBurstParticleCount) });
+
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Circle;
+        shape.radius = (outerRadius + innerRadius) * 0.5f;
+        shape.radiusThickness = 0f;
+        shape.arc = 360f;
+
+        var colorOverLifetime = ps.colorOverLifetime;
+        colorOverLifetime.enabled = true;
+        var grad = new Gradient();
+        grad.SetKeys(
+            new[] { new GradientColorKey(color, 0f), new GradientColorKey(color, 1f) },
+            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+        colorOverLifetime.color = grad;
+
+        ps.Play();
+        Destroy(go, main.duration + lifetime + 0.1f);
+    }
+
+    void SpawnCutDebris(bool[] removedPattern, float atHeight, Color layerColor)
+    {
+        if (RingSlotUtil.CountFilled(removedPattern) <= 0) return;
+
+        var go = new GameObject("CutDebris");
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = new Vector3(0f, atHeight, 0f);
+
+        var mf = go.AddComponent<MeshFilter>();
+        var mr = go.AddComponent<MeshRenderer>();
+        mf.sharedMesh = GearRingMeshBuilder.BuildMesh(removedPattern, new GearRingMeshBuilder.RingParams
+        {
+            outerRadius = outerRadius,
+            innerRadius = innerRadius,
+            height = layerHeight
+        });
+        mr.sharedMaterial = ringMaterial;
+        var debrisColor = new Color(layerColor.r * 0.55f, layerColor.g * 0.55f, layerColor.b * 0.55f, 1f);
+        SetInstanceColor(mr, debrisColor); // 잘려나가는 조각임을 알 수 있도록 살짝 어둡게 (알파는 유지)
+
+        StartCoroutine(CutDebrisRoutine(go));
+    }
+
+    IEnumerator CutDebrisRoutine(GameObject go)
+    {
+        var t = go.transform;
+        Vector3 startPos = t.localPosition;
+        Vector3 driftDir = new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f, UnityEngine.Random.Range(-1f, 1f)).normalized;
+        float driftAmount = UnityEngine.Random.Range(0.25f, 0.5f);
+        float spinSpeed = UnityEngine.Random.Range(-120f, 120f);
+
+        float elapsed = 0f;
+        while (elapsed < cutDebrisFallDuration)
+        {
+            elapsed += Time.deltaTime;
+            float p = elapsed / cutDebrisFallDuration;
+            t.localPosition = startPos + driftDir * (driftAmount * p) + Vector3.down * (1.5f * p * p);
+            t.Rotate(Vector3.up, spinSpeed * Time.deltaTime, Space.Self);
+            float scale = Mathf.Lerp(1f, 0.05f, p);
+            t.localScale = new Vector3(scale, scale, scale);
+            yield return null;
+        }
+        Destroy(go);
     }
 }
