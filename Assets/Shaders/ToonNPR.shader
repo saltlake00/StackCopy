@@ -3,7 +3,9 @@ Shader "Custom/ToonNPR"
     Properties
     {
         _BaseColor("Base Color", Color) = (1,1,1,1)
-        _ShadowTint("Shadow Tint", Range(0,1)) = 0.55
+        _ShadowTint("Shadow Tint", Range(0,1)) = 0.4
+        _SideLitTone("Side Lit Brightness", Range(0.3,1)) = 0.62
+        _TopTone("Top Face Brightness", Range(0.5,2)) = 1.5
     }
     SubShader
     {
@@ -38,6 +40,8 @@ Shader "Custom/ToonNPR"
             CBUFFER_START(UnityPerMaterial)
             float4 _BaseColor;
             float _ShadowTint;
+            float _SideLitTone;
+            float _TopTone;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
@@ -51,15 +55,19 @@ Shader "Custom/ToonNPR"
             }
 
             // 앰비언트(SampleSH)나 림 라이트처럼 표면 법선 방향에 따라 부드럽게 변하는 항을 전부 없애고,
-            // 빛을 받는지 여부만으로 딱 두 단계(밝음/어두움)로 나눠 단색에 가깝게 칠한다.
-            // 곡면(링) 표면에서도 얼룩진 그라데이션 없이 깔끔하게 보인다.
+            // 빛을 받는지 여부만으로 단계를 나눠 단색에 가깝게 칠한다(곡면에서도 얼룩 없음).
+            // 윗면(위를 향하는 노멀)은 조명 방향과 무관하게 항상 가장 밝은 톤으로 고정해,
+            // 옆면(빛을 받든 안 받든)과 항상 뚜렷하게 구별되도록 한다.
             float4 frag(Varyings IN) : SV_Target
             {
                 float3 normalWS = normalize(IN.normalWS);
                 Light mainLight = GetMainLight();
 
                 float NdotL = dot(normalWS, mainLight.direction);
-                float band = NdotL > 0.0 ? 1.0 : _ShadowTint;
+                float sideBand = NdotL > 0.0 ? _SideLitTone : _ShadowTint;
+
+                float upFactor = saturate(normalWS.y);
+                float band = lerp(sideBand, _TopTone, upFactor);
 
                 float3 baseColor = _BaseColor.rgb * IN.vertexColor.rgb;
                 float3 litColor = baseColor * band;

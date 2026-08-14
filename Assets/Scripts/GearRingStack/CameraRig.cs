@@ -28,7 +28,14 @@ public class CameraRig : MonoBehaviour
         cam = GetComponent<Camera>();
         cam.orthographic = true;
         cam.orthographicSize = orthographicSize;
-        transform.rotation = Quaternion.Euler(pitchAngle, yawAngle, 0f);
+
+        // 씬에 배치된 초기 트랜스폼 값과 무관하게, 시작하자마자 실제 팔로우 목표 위치로
+        // 바로 스냅한다 — 그렇지 않으면 첫 프레임에 엉뚱한 위치에서 SmoothDamp로
+        // 미끄러져 들어오는 게 눈에 띈다.
+        var rot = Quaternion.Euler(pitchAngle, yawAngle, 0f);
+        var lookAtPoint = new Vector3(0f, targetFollowHeight + followOffsetY, 0f);
+        transform.position = lookAtPoint - rot * Vector3.forward * viewDistance;
+        transform.rotation = rot;
     }
 
     void LateUpdate()

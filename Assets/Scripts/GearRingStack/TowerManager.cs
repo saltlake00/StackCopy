@@ -33,8 +33,8 @@ public class TowerManager : MonoBehaviour
     public float roofRingGap = 0.6f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이
 
     [Header("Layer Color Gradient (OKLCH)")]
-    public float layerBaseHue = 55f; // 레퍼런스처럼 따뜻한 노랑~주황 계열에서 시작
-    public float layerHueStepPerLayer = 1.5f; // 색상각은 아주 천천히 흘러 한 톤이 오래 유지된다(360도 한 바퀴에 약 240층)
+    public float layerBaseHue = 55f; // 시작 색상각 — 노랑/주황은 예시일 뿐, 층이 쌓이면서 전체 색상환을 서서히 순환한다
+    public float layerHueStepPerLayer = 3f; // 한 톤이 여러 층 동안 유지되되, 충분히 쌓이면 다른 색 계열로 자연스럽게 넘어간다(360도 한 바퀴에 약 120층)
     public float layerChroma = 0.13f;
     public float layerLightnessMin = 0.42f; // 그라데이션의 가장 어두운 지점
     public float layerLightnessMax = 0.85f; // 그라데이션의 가장 밝은 지점
