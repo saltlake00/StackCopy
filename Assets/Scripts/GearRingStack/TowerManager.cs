@@ -33,10 +33,12 @@ public class TowerManager : MonoBehaviour
     public float roofRingGap = 0.6f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이
 
     [Header("Layer Color Gradient (OKLCH)")]
-    public float layerBaseHue = 0f;
-    public float layerHueStepPerLayer = 24f; // 층마다 색상각 증가폭 — 클수록 인접 층 색 차이가 확실해지고, 15층마다 색상환을 한 바퀴 돈다
-    public float layerLightness = 0.68f;
-    public float layerChroma = 0.22f;
+    public float layerBaseHue = 55f; // 레퍼런스처럼 따뜻한 노랑~주황 계열에서 시작
+    public float layerHueStepPerLayer = 1.5f; // 색상각은 아주 천천히 흘러 한 톤이 오래 유지된다(360도 한 바퀴에 약 240층)
+    public float layerChroma = 0.13f;
+    public float layerLightnessMin = 0.42f; // 그라데이션의 가장 어두운 지점
+    public float layerLightnessMax = 0.85f; // 그라데이션의 가장 밝은 지점
+    public float layerLightnessCycleLayers = 10f; // 이 층수마다 명도가 한 번 오르내림
 
     [Header("Effects")]
     public float stackBurstParticleCount = 22f;
@@ -58,7 +60,6 @@ public class TowerManager : MonoBehaviour
 
     bool[] currentPattern;
     FallingRing activeRing;
-    bool pendingRingIsReset; // 프리크롭 폴백(교집합이 0이라 원본 이빨 패턴을 그대로 씀)이 적용된 링인지
     bool isGameOver;
     GameObject roofRingObject;
 
@@ -74,11 +75,7 @@ public class TowerManager : MonoBehaviour
         if (isGameOver || activeRing == null) return;
 
         var worldPattern = activeRing.GetWorldPattern();
-        // 리셋 링(프리크롭 폴백)은 얇아진 이전 패턴에 더 이상 갇히지 않고, 지금 착지한 모양
-        // 그대로가 새 기준이 된다 — 그렇지 않으면 큰 블록이 내려와도 결과는 여전히 이전의
-        // 얇은 패턴만큼만 남아 "커진 것처럼 보이는데 실제로는 그대로"인 상태가 된다.
-        var merged = pendingRingIsReset ? worldPattern : RingSlotUtil.And(currentPattern, worldPattern);
-        bool wasReset = pendingRingIsReset;
+        var merged = RingSlotUtil.And(currentPattern, worldPattern);
 
         Destroy(activeRing.gameObject);
         activeRing = null;
@@ -91,7 +88,7 @@ public class TowerManager : MonoBehaviour
             return;
         }
 
-        bool perfect = !wasReset && RingSlotUtil.SequenceEqual(merged, currentPattern);
+        bool perfect = RingSlotUtil.SequenceEqual(merged, currentPattern);
         var removed = BuildRemovedPattern(currentPattern, merged);
         currentPattern = merged;
 
@@ -112,12 +109,15 @@ public class TowerManager : MonoBehaviour
         return removed;
     }
 
-    // 스택류 게임처럼 색상환을 여러 번 순환시키되, 각 층은 그 순간의 색으로 고정되어
-    // 바로 다음 층과 뚜렷하게 구분된다 (두 색 사이를 매끄럽게 보간하지 않음).
+    // 레퍼런스(Stack)처럼 색상각은 아주 천천히만 흘러 한 톤이 오래 유지되고, 대신 명도를
+    // 완만하게 오르내리게 해서 그라데이션 밴딩을 만든다. 각 층은 그 순간의 색으로 고정되어
+    // 바로 다음 층과 구분된다 (두 색 사이를 매끄럽게 보간하지 않음).
     Color GetLayerColor(int layerIndex)
     {
         float hue = Mathf.Repeat(layerBaseHue + layerIndex * layerHueStepPerLayer, 360f);
-        return OklchColor.ToColor(layerLightness, layerChroma, hue);
+        float phase = layerLightnessCycleLayers > 0f ? (layerIndex / layerLightnessCycleLayers) * Mathf.PI * 2f : 0f;
+        float lightness = Mathf.Lerp(layerLightnessMin, layerLightnessMax, (Mathf.Sin(phase) + 1f) * 0.5f);
+        return OklchColor.ToColor(lightness, layerChroma, hue);
     }
 
     void PlaceLayerMesh(bool[] pattern, int layerIndex, Color color)
@@ -136,8 +136,6 @@ public class TowerManager : MonoBehaviour
         });
         mr.sharedMaterial = ringMaterial;
         SetInstanceColor(mr, color);
-
-        StartCoroutine(PopScaleRoutine(go.transform));
     }
 
     void SpawnNextRing()
@@ -148,14 +146,11 @@ public class TowerManager : MonoBehaviour
         float rampT = dutyCycleRampLayers > 0 ? Mathf.Clamp01((float)CurrentLayer / dutyCycleRampLayers) : 1f;
         float duty = Mathf.Lerp(dutyCycleStart, dutyCycleEnd, rampT);
 
-        // 새 이빨 패턴을 지금 살아남은 영역과 미리 교집합해서, 막 떨어지기 시작한 링이
-        // "아래 영역"과 이미 같은 윤곽을 공유하도록 한다 — 빨리 탭할수록(회전 0도에 가까울수록)
-        // 아래와 매끈하게 이어지는 결과가 나온다. 교집합이 0이 되는 극단적인 경우에만
-        // 원본 이빨 패턴으로 폴백해 플레이가 막히지 않게 한다.
-        var freshTeeth = RingSlotUtil.BuildGearPattern(teeth, duty);
-        var croppedPattern = RingSlotUtil.And(currentPattern, freshTeeth);
-        pendingRingIsReset = RingSlotUtil.CountFilled(croppedPattern) <= 0;
-        var fallingPattern = pendingRingIsReset ? freshTeeth : croppedPattern;
+        // 낙하 링은 원본 Stack처럼 언제나 그 층의 온전한 이빨 패턴 그대로 내려온다 —
+        // 아래 영역과 미리 교집합해서 보여주면(프리크롭) 이전 층이 살짝이라도 다른 위상으로
+        // 착지했을 때 두 패턴이 어긋나 조각조각 잘린 것처럼 보이는 부작용이 있었다.
+        // 실제로 겹치는 부분만 남기는 판정은 TryDrop()에서 착지 시점에만 이루어진다.
+        var fallingPattern = RingSlotUtil.BuildGearPattern(teeth, duty);
 
         float hoverY = CurrentLayer * layerHeight + layerHeight + hoverGap;
 
@@ -273,20 +268,6 @@ public class TowerManager : MonoBehaviour
         var instanceMat = new Material(mr.sharedMaterial);
         instanceMat.SetColor(BaseColorId, color);
         mr.material = instanceMat;
-    }
-
-    IEnumerator PopScaleRoutine(Transform t)
-    {
-        const float duration = 0.18f;
-        float elapsed = 0f;
-        while (elapsed < duration)
-        {
-            elapsed += Time.deltaTime;
-            float scale = Mathf.Lerp(1.12f, 1f, elapsed / duration);
-            t.localScale = new Vector3(scale, 1f, scale); // Y는 그대로 둬서 두께가 왜곡되지 않게 한다
-            yield return null;
-        }
-        t.localScale = Vector3.one;
     }
 
     static Material cachedParticleMaterial;

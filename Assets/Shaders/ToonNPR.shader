@@ -4,9 +4,6 @@ Shader "Custom/ToonNPR"
     {
         _BaseColor("Base Color", Color) = (1,1,1,1)
         _ShadowTint("Shadow Tint", Range(0,1)) = 0.55
-        _RimColor("Rim Color", Color) = (1,1,1,1)
-        _RimPower("Rim Power", Range(0.1,8)) = 3
-        _RimIntensity("Rim Intensity", Range(0,1)) = 0.25
     }
     SubShader
     {
@@ -35,16 +32,12 @@ Shader "Custom/ToonNPR"
             {
                 float4 positionHCS : SV_POSITION;
                 float3 normalWS : TEXCOORD0;
-                float3 positionWS : TEXCOORD1;
-                float4 vertexColor : TEXCOORD2;
+                float4 vertexColor : TEXCOORD1;
             };
 
             CBUFFER_START(UnityPerMaterial)
             float4 _BaseColor;
             float _ShadowTint;
-            float4 _RimColor;
-            float _RimPower;
-            float _RimIntensity;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
@@ -52,28 +45,24 @@ Shader "Custom/ToonNPR"
                 Varyings OUT;
                 VertexPositionInputs vpi = GetVertexPositionInputs(IN.positionOS.xyz);
                 OUT.positionHCS = vpi.positionCS;
-                OUT.positionWS = vpi.positionWS;
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.vertexColor = IN.color;
                 return OUT;
             }
 
+            // 앰비언트(SampleSH)나 림 라이트처럼 표면 법선 방향에 따라 부드럽게 변하는 항을 전부 없애고,
+            // 빛을 받는지 여부만으로 딱 두 단계(밝음/어두움)로 나눠 단색에 가깝게 칠한다.
+            // 곡면(링) 표면에서도 얼룩진 그라데이션 없이 깔끔하게 보인다.
             float4 frag(Varyings IN) : SV_Target
             {
                 float3 normalWS = normalize(IN.normalWS);
                 Light mainLight = GetMainLight();
 
-                // 부드러운 그라데이션 대신 2단계로 딱 잘라 카툰 느낌의 명/암만 표현한다.
                 float NdotL = dot(normalWS, mainLight.direction);
                 float band = NdotL > 0.0 ? 1.0 : _ShadowTint;
 
-                float3 ambient = SampleSH(normalWS);
                 float3 baseColor = _BaseColor.rgb * IN.vertexColor.rgb;
-                float3 litColor = baseColor * (mainLight.color * band + ambient);
-
-                float3 viewDirWS = normalize(GetWorldSpaceViewDir(IN.positionWS));
-                float rim = pow(1.0 - saturate(dot(normalWS, viewDirWS)), _RimPower);
-                litColor += _RimColor.rgb * rim * _RimIntensity;
+                float3 litColor = baseColor * band;
 
                 return float4(litColor, _BaseColor.a * IN.vertexColor.a);
             }

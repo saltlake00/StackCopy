@@ -47,48 +47,82 @@ public static class GearRingMeshBuilder
         return mesh;
     }
 
-    // 정점 4개(바깥위/바깥아래/안쪽위/안쪽아래)를 각도 분할마다 하나씩 만들고,
-    // 이웃 분할과 정점을 공유하며 사각형으로 이어 붙인다 — 진짜 쐐기 형태라 이음매가 없다.
+    // 면(바깥벽/안쪽벽/윗면/아랫면)마다 독립된 정점 스트립을 따로 만든다. 정점을 공유하면
+    // RecalculateNormals가 서로 다른 방향을 향하는 인접 면의 노멀을 평균 내어 섞어버려서
+    // 모서리 부근이 얼룩덜룩하게 보인다 — 같은 면 안의 이웃 분할끼리만 정점을 공유해
+    // 곡면 이음매는 매끈하게, 면과 면 사이 모서리는 하드 엣지로 유지한다.
     static void BuildRunGeometry(Run run, float degPerSlot, RingParams p, List<Vector3> verts, List<int> tris)
     {
         float runLengthDeg = run.wrapsFull ? 360f : run.length * degPerSlot;
         int segments = Mathf.Max(run.wrapsFull ? 3 : 1, Mathf.CeilToInt(runLengthDeg / MaxSegmentDegrees));
         float segDeg = runLengthDeg / segments;
         float runStartDeg = run.start * degPerSlot;
+        int divisions = segments + 1;
 
+        int outerWallBase = AddWallStrip(verts, divisions, runStartDeg, segDeg, p.outerRadius, p.height * 0.5f, -p.height * 0.5f);
+        int innerWallBase = AddWallStrip(verts, divisions, runStartDeg, segDeg, p.innerRadius, p.height * 0.5f, -p.height * 0.5f);
+        int topBase = AddCapStrip(verts, divisions, runStartDeg, segDeg, p.outerRadius, p.innerRadius, p.height * 0.5f);
+        int bottomBase = AddCapStrip(verts, divisions, runStartDeg, segDeg, p.outerRadius, p.innerRadius, -p.height * 0.5f);
+
+        for (int d = 0; d < segments; d++)
+        {
+            int oi0 = outerWallBase + d * 2;
+            int oi1 = outerWallBase + (d + 1) * 2;
+            AddQuad(tris, oi0 + 0, oi0 + 1, oi1 + 1, oi1 + 0); // 바깥벽 (바깥을 향함)
+
+            int ii0 = innerWallBase + d * 2;
+            int ii1 = innerWallBase + (d + 1) * 2;
+            AddQuad(tris, ii0 + 0, ii1 + 0, ii1 + 1, ii0 + 1); // 안쪽벽 (구멍 쪽을 향함, 바깥벽과 반대 와인딩)
+
+            int ti0 = topBase + d * 2;
+            int ti1 = topBase + (d + 1) * 2;
+            AddQuad(tris, ti0 + 0, ti1 + 0, ti1 + 1, ti0 + 1); // 윗면
+
+            int bi0 = bottomBase + d * 2;
+            int bi1 = bottomBase + (d + 1) * 2;
+            AddQuad(tris, bi0 + 0, bi0 + 1, bi1 + 1, bi1 + 0); // 아랫면 (윗면과 반대 와인딩)
+        }
+
+        if (!run.wrapsFull)
+        {
+            AddQuad(tris, outerWallBase + 1, outerWallBase + 0, innerWallBase + 0, innerWallBase + 1); // 시작 마감면
+
+            int oe = outerWallBase + (divisions - 1) * 2;
+            int ie = innerWallBase + (divisions - 1) * 2;
+            AddQuad(tris, oe + 0, oe + 1, ie + 1, ie + 0); // 끝 마감면
+        }
+    }
+
+    // 옆벽(바깥벽/안쪽벽)용 정점 스트립 — 반지름은 고정, 각 분할마다 위/아래 두 정점.
+    static int AddWallStrip(List<Vector3> verts, int divisions, float runStartDeg, float segDeg, float radius, float topY, float bottomY)
+    {
         int baseIndex = verts.Count;
-        for (int d = 0; d <= segments; d++)
+        for (int d = 0; d < divisions; d++)
         {
             float angleDeg = runStartDeg + segDeg * d;
             float rad = angleDeg * Mathf.Deg2Rad;
             float cos = Mathf.Cos(rad);
             float sin = Mathf.Sin(rad);
-
-            verts.Add(new Vector3(cos * p.outerRadius, p.height * 0.5f, sin * p.outerRadius));  // 0: outerTop
-            verts.Add(new Vector3(cos * p.outerRadius, -p.height * 0.5f, sin * p.outerRadius)); // 1: outerBottom
-            verts.Add(new Vector3(cos * p.innerRadius, p.height * 0.5f, sin * p.innerRadius));  // 2: innerTop
-            verts.Add(new Vector3(cos * p.innerRadius, -p.height * 0.5f, sin * p.innerRadius)); // 3: innerBottom
+            verts.Add(new Vector3(cos * radius, topY, sin * radius));
+            verts.Add(new Vector3(cos * radius, bottomY, sin * radius));
         }
+        return baseIndex;
+    }
 
-        for (int d = 0; d < segments; d++)
+    // 윗면/아랫면용 정점 스트립 — 높이는 고정, 각 분할마다 바깥/안쪽 두 정점.
+    static int AddCapStrip(List<Vector3> verts, int divisions, float runStartDeg, float segDeg, float outerRadius, float innerRadius, float y)
+    {
+        int baseIndex = verts.Count;
+        for (int d = 0; d < divisions; d++)
         {
-            int i0 = baseIndex + d * 4;
-            int i1 = baseIndex + (d + 1) * 4;
-
-            AddQuad(tris, i0 + 0, i0 + 1, i1 + 1, i1 + 0); // 바깥벽 (바깥을 향함)
-            AddQuad(tris, i0 + 2, i1 + 2, i1 + 3, i0 + 3); // 안쪽벽 (구멍 쪽을 향함, 바깥벽과 반대 와인딩)
-            AddQuad(tris, i0 + 0, i1 + 0, i1 + 2, i0 + 2); // 윗면
-            AddQuad(tris, i0 + 1, i0 + 3, i1 + 3, i1 + 1); // 아랫면 (윗면과 반대 와인딩)
+            float angleDeg = runStartDeg + segDeg * d;
+            float rad = angleDeg * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(rad);
+            float sin = Mathf.Sin(rad);
+            verts.Add(new Vector3(cos * outerRadius, y, sin * outerRadius));
+            verts.Add(new Vector3(cos * innerRadius, y, sin * innerRadius));
         }
-
-        if (!run.wrapsFull)
-        {
-            int s = baseIndex;
-            AddQuad(tris, s + 1, s + 0, s + 2, s + 3); // 시작 마감면
-
-            int e = baseIndex + segments * 4;
-            AddQuad(tris, e + 0, e + 1, e + 3, e + 2); // 끝 마감면
-        }
+        return baseIndex;
     }
 
     static void AddQuad(List<int> tris, int a, int b, int c, int d)
