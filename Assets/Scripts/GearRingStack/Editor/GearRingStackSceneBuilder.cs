@@ -210,6 +210,15 @@ public static class GearRingStackSceneBuilder
     {
         var hudGO = new GameObject("HUD", typeof(RectTransform));
         hudGO.transform.SetParent(canvasTransform, false);
+        // 새로 만든 RectTransform은 기본값이 부모 중심에 고정된 100x100 크기 박스라(화면 전체를
+        // 덮는 게 아님) — 자식들의 anchorMin/Max가 실제 화면 가장자리가 아니라 이 작은 박스를
+        // 기준으로 계산돼버려, 우측 상단으로 앵커링한 가이드 버튼이 화면 중앙 쪽으로 몰리는
+        // 버그가 있었다. HUD 자체를 화면 전체로 스트레치해서 자식들의 앵커 기준을 실제 화면으로 맞춘다.
+        var hudRT = hudGO.GetComponent<RectTransform>();
+        hudRT.anchorMin = Vector2.zero;
+        hudRT.anchorMax = Vector2.one;
+        hudRT.offsetMin = Vector2.zero;
+        hudRT.offsetMax = Vector2.zero;
         var hud = hudGO.AddComponent<HudUI>();
 
         var layerText = CreateText(hudGO.transform, "LayerText", "0", 64, TextAnchor.MiddleCenter);
