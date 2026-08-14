@@ -70,14 +70,14 @@ public class CameraRig : MonoBehaviour
         return Mathf.Max(orthographicSize, heightBasedSize);
     }
 
-    public void PlayGameOverReveal(int finalLayer, float layerHeight)
+    public void PlayGameOverReveal(int finalLayer, float layerHeight, float subjectRadius)
     {
         inGameOverMode = true;
         StopAllCoroutines();
-        StartCoroutine(GameOverRevealRoutine(finalLayer, layerHeight));
+        StartCoroutine(GameOverRevealRoutine(finalLayer, layerHeight, subjectRadius));
     }
 
-    IEnumerator GameOverRevealRoutine(int finalLayer, float layerHeight)
+    IEnumerator GameOverRevealRoutine(int finalLayer, float layerHeight, float subjectRadius)
     {
         float topY = finalLayer * layerHeight;
         float midHeight = topY * 0.5f;
@@ -87,9 +87,21 @@ public class CameraRig : MonoBehaviour
         // 층수가 많아 타워가 높을수록(topY 큼) 덮개 림까지 다 보이는 기준 크기(gameOverOrthographicSize)에
         // 추가로 더 줌아웃해야 한다 — 평소 플레이 중 줌아웃 공식과 같은 비율을 그대로 적용하되,
         // 게임오버 리빌 전용 여유분(gameOverOrthographicSize - orthographicSize)만큼 더 크게 잡는다.
-        float targetOrtho = Mathf.Max(gameOverOrthographicSize, ComputeOrthoSizeForHeight(topY) + (gameOverOrthographicSize - orthographicSize));
+        float verticalOrtho = Mathf.Max(gameOverOrthographicSize, ComputeOrthoSizeForHeight(topY) + (gameOverOrthographicSize - orthographicSize));
+        // 세로 기준 크기만으로는 부족할 수 있다 — 세로로 긴 폰 화면(가로세로 비율이 1보다 작음)에서는
+        // 가로 방향 여유가 훨씬 좁아서, 덮개 림처럼 반지름이 큰 구조가 리빌 중 카메라 롤/오빗에 따라
+        // 화면 좌우로 잘려나가는 문제가 있었다(오소그래픽에서 가로 반폭 = orthographicSize * aspect).
+        // 롤 각도와 무관하게 항상 다 들어오도록, 림 반지름을 가로 기준으로도 만족시키는 크기를 함께 구한다.
+        float horizontalOrtho = subjectRadius / Mathf.Max(0.01f, cam.aspect);
+        float targetOrtho = Mathf.Max(verticalOrtho, horizontalOrtho) * 1.05f; // 약간의 여유분
+        // 평소 플레이용 viewDistance(10)는 타워가 아주 높아지면 턱없이 부족하다 — 덮개 림처럼
+        // lookAt(타워 중앙)에서 한참 떨어진 지점이, 오빗/롤 각도에 따라 카메라 "뒤쪽"(로컬 -Z)으로
+        // 넘어가 렌더링 자체에서 잘려나가는 문제가 있었다(오소그래픽이라 거리가 멀어져도 화면상
+        // 크기는 변하지 않으므로, 안전하게 멀리 두는 것만으로 해결 가능).
+        float revealViewDistance = Mathf.Max(viewDistance, targetOrtho * 2f);
         float orbitYaw = yawAngle;
         float elapsed = 0f;
+        var startRot = transform.rotation;
 
         while (elapsed < gameOverTransitionDuration)
         {
@@ -97,10 +109,14 @@ public class CameraRig : MonoBehaviour
             float t = Mathf.SmoothStep(0f, 1f, elapsed / gameOverTransitionDuration);
             orbitYaw += gameOverOrbitSpeed * Time.deltaTime;
             var rot = Quaternion.Euler(pitchAngle, orbitYaw, gameOverRollAngle);
-            var targetPos = lookAt - rot * Vector3.forward * viewDistance;
+            float dist = Mathf.Lerp(viewDistance, revealViewDistance, t);
+            var targetPos = lookAt - rot * Vector3.forward * dist;
 
+            // 회전(롤+오빗)을 t=0에서 즉시 다 적용해버리면, 아직 줌아웃(orthographicSize)이
+            // 다 안 된 시점에 이미 기울어진 채로 보여서 거대 덮개 림이 화면 밖으로 잘려나가
+            // 보이는 구간이 생긴다 — 위치처럼 회전도 같은 t로 부드럽게 보간해서 줌아웃과 함께 진행되게 한다.
             transform.position = Vector3.Lerp(startPos, targetPos, t);
-            transform.rotation = rot;
+            transform.rotation = Quaternion.Lerp(startRot, rot, t);
             cam.orthographicSize = Mathf.Lerp(startOrtho, targetOrtho, t);
             yield return null;
         }
@@ -110,7 +126,7 @@ public class CameraRig : MonoBehaviour
         {
             orbitYaw += gameOverOrbitSpeed * 0.4f * Time.deltaTime;
             var rot = Quaternion.Euler(pitchAngle, orbitYaw, gameOverRollAngle);
-            transform.position = lookAt - rot * Vector3.forward * viewDistance;
+            transform.position = lookAt - rot * Vector3.forward * revealViewDistance;
             transform.rotation = rot;
             yield return null;
         }

@@ -58,8 +58,12 @@ public class FallingRing : MonoBehaviour
         }
     }
 
-    public bool[] GetWorldPattern()
+    // toleranceDeg: 0에 가까운 작은 회전 오차는 판정상 완전히 0도(완벽)로 봐준다 —
+    // 회전 속도를 건드리지 않고 "잘리는 판정" 자체를 조금 더 느슨하게 만드는 용도.
+    public bool[] GetWorldPattern(float toleranceDeg = 0f)
     {
-        return RingSlotUtil.Rotate(basePattern, accumulatedRotation);
+        float wrapped = Mathf.Repeat(accumulatedRotation + 180f, 360f) - 180f; // -180~180 범위로
+        float effectiveRotation = Mathf.Abs(wrapped) <= toleranceDeg ? 0f : accumulatedRotation;
+        return RingSlotUtil.Rotate(basePattern, effectiveRotation);
     }
 }

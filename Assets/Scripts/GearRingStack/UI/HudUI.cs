@@ -7,12 +7,19 @@ public class HudUI : MonoBehaviour
     public Text layerText;
     public Text comboText;
     public CanvasGroup comboGroup;
+    public Text guideButtonText;
+    public Button guideToggleButton;
 
     Coroutine comboRoutine;
 
     public void SetLayer(int layer)
     {
         layerText.text = layer.ToString();
+    }
+
+    public void SetGuideButtonState(bool on)
+    {
+        guideButtonText.text = on ? "가이드 ON" : "가이드 OFF";
     }
 
     public void ShowCombo(bool perfect, int combo)

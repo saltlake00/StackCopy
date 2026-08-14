@@ -18,12 +18,13 @@ public class TowerManager : MonoBehaviour
 
     [Header("Difficulty")]
     public float baseAngularSpeed = 60f;
-    public float speedIncreasePerLayer = 1.2f; // 진행 속도(회전 가속) 대비 판정이 너무 빡빡하다는 피드백으로 3 -> 1.2로 완화
+    public float speedIncreasePerLayer = 2f; // 너무 쉬워졌다는 피드백으로 1.2 -> 2로 일부 원복 (완전히 3으로는 되돌리지 않음)
     public int baseTeethCount = 2; // 마주보는 큼직한 이빨 2개로 시작 (예: 150도 이빨 + 30도 틈)
     public int teethIncreaseEveryLayers = 20; // 15 -> 20으로 늘려 이빨이 더 천천히 잘게 나뉘게 함
     public float dutyCycleStart = 0.83f; // 150도/180도 = 0.83
     public float dutyCycleEnd = 0.62f; // 0.55 -> 0.62로 올려 최소 이빨 폭(판정 허용치)을 더 넉넉하게 유지
     public int dutyCycleRampLayers = 90; // 60 -> 90으로 늘려 이빨이 얇아지는 속도를 늦춤
+    public float rotationToleranceDeg = 2.5f; // 회전 속도는 그대로 두고, 이 각도 이내의 작은 오차는 판정상 완벽(0도)로 봐줘서 "잘리는 판정"만 따로 느슨하게 함
 
     [Header("Spawn / Descend")]
     public float hoverGap = 0f; // 타워 꼭대기 위, 링이 멈춰서 계속 회전하며 탭을 기다리는 여유 높이 — 원본 Stack처럼 착지 위치에 정확히 닿아있게 한다 (구분은 alignmentMarker로).
@@ -95,7 +96,7 @@ public class TowerManager : MonoBehaviour
     {
         if (isGameOver || activeRing == null) return;
 
-        var worldPattern = activeRing.GetWorldPattern();
+        var worldPattern = activeRing.GetWorldPattern(rotationToleranceDeg);
         bool wasReset = activeRingIsReset;
         Destroy(activeRing.gameObject);
         activeRing = null;

@@ -17,12 +17,25 @@ public class GameManager : MonoBehaviour
     {
         towerManager.OnLayerPlaced += HandleLayerPlaced;
         towerManager.OnGameOver += HandleGameOver;
+        // 에디터(씬 빌드) 시점에 AddListener로 걸어둔 버튼 클릭 리스너는 "런타임(비영속)" 리스너라
+        // 씬이 저장/리로드되면 사라진다 — 재시작(씬 리로드) 후에도 항상 정상 동작하도록,
+        // 이벤트 구독과 마찬가지로 매번 Play 시작 시 여기서 직접 건다.
+        hud.guideToggleButton.onClick.AddListener(ToggleAlignmentGuide);
+        hud.SetGuideButtonState(towerManager.showAlignmentMarker);
+    }
+
+    // HUD의 가이드 온오프 버튼에서 호출됨.
+    public void ToggleAlignmentGuide()
+    {
+        towerManager.showAlignmentMarker = !towerManager.showAlignmentMarker;
+        hud.SetGuideButtonState(towerManager.showAlignmentMarker);
     }
 
     void OnDisable()
     {
         towerManager.OnLayerPlaced -= HandleLayerPlaced;
         towerManager.OnGameOver -= HandleGameOver;
+        hud.guideToggleButton.onClick.RemoveListener(ToggleAlignmentGuide);
     }
 
     void Update()
@@ -69,7 +82,8 @@ public class GameManager : MonoBehaviour
     void HandleGameOver()
     {
         state = State.GameOver;
-        cameraRig.PlayGameOverReveal(towerManager.CurrentLayer, towerManager.layerHeight);
+        float capRimRadius = towerManager.outerRadius * towerManager.capOuterRadiusMultiplier;
+        cameraRig.PlayGameOverReveal(towerManager.CurrentLayer, towerManager.layerHeight, capRimRadius);
         gameOverUI.Show(towerManager.CurrentLayer);
     }
 }

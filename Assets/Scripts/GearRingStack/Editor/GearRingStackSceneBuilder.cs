@@ -147,6 +147,8 @@ public static class GearRingStackSceneBuilder
         gm.gameOverUI = gameOverUI;
         gm.cameraRig = cameraRig;
         tapCatcher.gameManager = gm;
+        // 가이드 버튼의 onClick 리스너는 여기서 걸지 않는다 — 에디터 시점에 AddListener로 걸면
+        // 씬 저장/리로드 시 사라지는 비영속 리스너가 되므로, GameManager.OnEnable()에서 매 Play마다 직접 건다.
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         AssetDatabase.SaveAssets();
@@ -234,9 +236,30 @@ public static class GearRingStackSceneBuilder
         comboText.rectTransform.offsetMax = Vector2.zero;
         comboText.color = comboColor;
 
+        // 반투명 정렬 가이드 라인 온오프 버튼 — 화면 우측 상단, 탭캐처보다 위에 있어야 클릭이 먹힌다
+        // (씬 빌드 순서상 HUD가 TapCatcher보다 나중에 추가되므로 계층상 자연히 위에 그려짐).
+        var guideButtonGO = new GameObject("GuideToggleButton", typeof(RectTransform));
+        guideButtonGO.transform.SetParent(hudGO.transform, false);
+        var guideButtonRT = guideButtonGO.GetComponent<RectTransform>();
+        guideButtonRT.anchorMin = new Vector2(1f, 1f);
+        guideButtonRT.anchorMax = new Vector2(1f, 1f);
+        guideButtonRT.anchoredPosition = new Vector2(-110f, -60f);
+        guideButtonRT.sizeDelta = new Vector2(180f, 56f);
+        var guideButtonImg = guideButtonGO.AddComponent<Image>();
+        guideButtonImg.color = new Color(1f, 1f, 1f, 0.18f);
+        var guideButton = guideButtonGO.AddComponent<Button>();
+
+        var guideButtonText = CreateText(guideButtonGO.transform, "Text", "가이드 ON", 22, TextAnchor.MiddleCenter);
+        guideButtonText.rectTransform.anchorMin = Vector2.zero;
+        guideButtonText.rectTransform.anchorMax = Vector2.one;
+        guideButtonText.rectTransform.offsetMin = Vector2.zero;
+        guideButtonText.rectTransform.offsetMax = Vector2.zero;
+
         hud.layerText = layerText;
         hud.comboText = comboText;
         hud.comboGroup = comboGroup;
+        hud.guideButtonText = guideButtonText;
+        hud.guideToggleButton = guideButton;
         return hud;
     }
 
