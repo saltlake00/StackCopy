@@ -30,7 +30,7 @@ public class TowerManager : MonoBehaviour
     public float spawnDropHeight = 1.2f; // 호버 위치보다 이만큼 더 위에서 하강을 시작 (초반 층에만 적용)
     public float descendDuration = 0.35f; // 초반 층의 하강 시간 (초반 층에만 적용)
     public int roofModeStartLayer = 10; // 이 층수에 도달하면 하강 대기 없이 지붕링 바로 밑에서 즉시 생성
-    public float roofRingGap = 1.4f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이 (쌓을 링이 덮개에 가려 안 보이지 않도록 충분히 띄움)
+    public float roofRingGap = 2.4f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이 (쌓을 링이 덮개에 가려 안 보이지 않도록 충분히 띄움)
 
     [Header("Ring Reset")]
     public int ringResetIntervalMin = 10; // 이 층수~아래 값 사이마다 무작위로 링을 완전히 새로 초기화
@@ -73,7 +73,9 @@ public class TowerManager : MonoBehaviour
     {
         currentPattern = RingSlotUtil.BuildFullCircle();
         CurrentLayer = 0;
-        nextResetLayer = CurrentLayer + RandomResetInterval();
+        // 첫 링부터 완전한 원형이 아니라 baseTeethCount(기본 2개) 이빨 패턴으로 시작하도록,
+        // 0번째 스폰을 강제로 리셋 스폰으로 취급한다.
+        nextResetLayer = 0;
         SpawnNextRing();
     }
 
