@@ -74,13 +74,17 @@ public static class GearRingMeshBuilder
             int ii1 = innerWallBase + (d + 1) * 2;
             AddQuad(tris, ii0 + 0, ii1 + 0, ii1 + 1, ii0 + 1); // 안쪽벽 (구멍 쪽을 향함, 바깥벽과 반대 와인딩)
 
+            // 버그 수정: 아래 두 AddQuad의 정점 순서가 서로 뒤바뀌어 있어서, 실제로는 윗면이
+            // 아래(-Y)를 향하는 노멀로, 아랫면이 위(+Y)를 향하는 노멀로 계산되고 있었다
+            // (RecalculateNormals 결과를 직접 확인해서 확정함). 윗면/옆면 셰이딩 구분이
+            // 우연히 맞아 보일 때도 있었지만 실제로는 반대로 뒤집혀 있었던 것 — 와인딩을 교체해 수정.
             int ti0 = topBase + d * 2;
             int ti1 = topBase + (d + 1) * 2;
-            AddQuad(tris, ti0 + 0, ti1 + 0, ti1 + 1, ti0 + 1); // 윗면
+            AddQuad(tris, ti0 + 0, ti0 + 1, ti1 + 1, ti1 + 0); // 윗면 (+Y)
 
             int bi0 = bottomBase + d * 2;
             int bi1 = bottomBase + (d + 1) * 2;
-            AddQuad(tris, bi0 + 0, bi0 + 1, bi1 + 1, bi1 + 0); // 아랫면 (윗면과 반대 와인딩)
+            AddQuad(tris, bi0 + 0, bi1 + 0, bi1 + 1, bi0 + 1); // 아랫면 (-Y, 윗면과 반대 와인딩)
         }
 
         if (!run.wrapsFull)

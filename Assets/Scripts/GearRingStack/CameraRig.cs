@@ -49,7 +49,9 @@ public class CameraRig : MonoBehaviour
 
         transform.position = Vector3.SmoothDamp(transform.position, targetPos, ref followVelocity, followSmoothTime);
         transform.rotation = rot;
-        cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, ComputeOrthoSizeForHeight(targetFollowHeight), Time.deltaTime * 4f);
+        // 플레이 중에는 층수와 무관하게 항상 같은 줌 비율을 유지하고, 줌아웃은 게임오버
+        // 리빌에서 완성된 타워를 보여줄 때만 한다(ComputeOrthoSizeForHeight는 그때만 사용).
+        cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, orthographicSize, Time.deltaTime * 4f);
     }
 
     public void SetFollowHeight(float height)

@@ -26,7 +26,7 @@ public class TowerManager : MonoBehaviour
     public int dutyCycleRampLayers = 60;
 
     [Header("Spawn / Descend")]
-    public float hoverGap = 0.5f; // 타워 꼭대기 위, 링이 멈춰서 계속 회전하며 탭을 기다리는 여유 높이
+    public float hoverGap = 0.08f; // 타워 꼭대기 위, 링이 멈춰서 계속 회전하며 탭을 기다리는 여유 높이 — 원본 Stack처럼 착지 위치에 거의 닿아있게 최소한으로만 띄운다.
     public float spawnDropHeight = 1.2f; // 호버 위치보다 이만큼 더 위에서 하강을 시작 (초반 층에만 적용)
     public float descendDuration = 0.35f; // 초반 층의 하강 시간 (초반 층에만 적용)
     public int roofModeStartLayer = 10; // 이 층수에 도달하면 하강 대기 없이 지붕링 바로 밑에서 즉시 생성
@@ -194,7 +194,9 @@ public class TowerManager : MonoBehaviour
             fallingPattern = (bool[])currentPattern.Clone();
         }
 
-        float hoverY = CurrentLayer * layerHeight + layerHeight + hoverGap;
+        // 착지할 최종 위치(CurrentLayer * layerHeight)에 거의 닿을 만큼만 띄워서 대기하게 한다 —
+        // 원본 Stack처럼 회전 중인 조각이 항상 놓일 자리 바로 위에 보여야 정렬을 눈으로 가늠할 수 있다.
+        float hoverY = CurrentLayer * layerHeight + hoverGap;
 
         // 층이 쌓일수록 하강 거리/시간을 0에 가깝게 줄여, roofModeStartLayer에 도달하면
         // 대기 없이 지붕링 바로 밑에서 즉시 생성되는 것처럼 느껴지게 한다.
