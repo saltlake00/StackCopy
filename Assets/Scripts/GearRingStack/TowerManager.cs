@@ -30,7 +30,11 @@ public class TowerManager : MonoBehaviour
     public float spawnDropHeight = 1.2f; // 호버 위치보다 이만큼 더 위에서 하강을 시작 (초반 층에만 적용)
     public float descendDuration = 0.35f; // 초반 층의 하강 시간 (초반 층에만 적용)
     public int roofModeStartLayer = 10; // 이 층수에 도달하면 하강 대기 없이 지붕링 바로 밑에서 즉시 생성
-    public float roofRingGap = 0.6f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이
+    public float roofRingGap = 1.4f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이 (쌓을 링이 덮개에 가려 안 보이지 않도록 충분히 띄움)
+
+    [Header("Ring Reset")]
+    public int ringResetIntervalMin = 10; // 이 층수~아래 값 사이마다 무작위로 링을 완전히 새로 초기화
+    public int ringResetIntervalMax = 20;
 
     [Header("Layer Color Gradient (OKLCH)")]
     public float layerBaseHue = 55f; // 시작 색상각 — 노랑/주황은 예시일 뿐, 층이 쌓이면서 전체 색상환을 서서히 순환한다
@@ -60,6 +64,8 @@ public class TowerManager : MonoBehaviour
 
     bool[] currentPattern;
     FallingRing activeRing;
+    bool activeRingIsReset;
+    int nextResetLayer;
     bool isGameOver;
     GameObject roofRingObject;
 
@@ -67,7 +73,13 @@ public class TowerManager : MonoBehaviour
     {
         currentPattern = RingSlotUtil.BuildFullCircle();
         CurrentLayer = 0;
+        nextResetLayer = CurrentLayer + RandomResetInterval();
         SpawnNextRing();
+    }
+
+    int RandomResetInterval()
+    {
+        return UnityEngine.Random.Range(ringResetIntervalMin, ringResetIntervalMax + 1);
     }
 
     public void TryDrop()
@@ -75,21 +87,36 @@ public class TowerManager : MonoBehaviour
         if (isGameOver || activeRing == null) return;
 
         var worldPattern = activeRing.GetWorldPattern();
-        var merged = RingSlotUtil.And(currentPattern, worldPattern);
-
+        bool wasReset = activeRingIsReset;
         Destroy(activeRing.gameObject);
         activeRing = null;
 
-        if (RingSlotUtil.CountFilled(merged) <= 0)
+        bool[] merged;
+        bool[] removed;
+        bool perfect;
+
+        if (wasReset)
         {
-            isGameOver = true;
-            CapRoof();
-            OnGameOver?.Invoke();
-            return;
+            // 리셋 링: 아래에 남아있는 (조각난) 모양과 무관하게, 새로 내려온 온전한 패턴을
+            // 그대로 새 기준 삼아 깔아준다 — 게임오버 판정도 하지 않는다.
+            merged = worldPattern;
+            removed = new bool[currentPattern.Length];
+            perfect = true;
+        }
+        else
+        {
+            merged = RingSlotUtil.And(currentPattern, worldPattern);
+            if (RingSlotUtil.CountFilled(merged) <= 0)
+            {
+                isGameOver = true;
+                CapRoof();
+                OnGameOver?.Invoke();
+                return;
+            }
+            removed = BuildRemovedPattern(currentPattern, merged);
+            perfect = RingSlotUtil.SequenceEqual(merged, currentPattern);
         }
 
-        bool perfect = RingSlotUtil.SequenceEqual(merged, currentPattern);
-        var removed = BuildRemovedPattern(currentPattern, merged);
         currentPattern = merged;
 
         Color layerColor = GetLayerColor(CurrentLayer);
@@ -146,11 +173,24 @@ public class TowerManager : MonoBehaviour
         float rampT = dutyCycleRampLayers > 0 ? Mathf.Clamp01((float)CurrentLayer / dutyCycleRampLayers) : 1f;
         float duty = Mathf.Lerp(dutyCycleStart, dutyCycleEnd, rampT);
 
-        // 낙하 링은 원본 Stack처럼 언제나 그 층의 온전한 이빨 패턴 그대로 내려온다 —
-        // 아래 영역과 미리 교집합해서 보여주면(프리크롭) 이전 층이 살짝이라도 다른 위상으로
-        // 착지했을 때 두 패턴이 어긋나 조각조각 잘린 것처럼 보이는 부작용이 있었다.
-        // 실제로 겹치는 부분만 남기는 판정은 TryDrop()에서 착지 시점에만 이루어진다.
-        var fallingPattern = RingSlotUtil.BuildGearPattern(teeth, duty);
+        // 낙하 링은 기본적으로 "바로 아래(가장 마지막) 링"과 같은 모양으로 내려온다 —
+        // 그래서 회전이 딱 0도로 맞아떨어지면(완벽한 탭) 전혀 깎이지 않고 그대로 유지되고,
+        // 어긋난 만큼만 자연스럽게 깎여나간다. 매번 독립된 새 이빨 패턴을 내려주던 예전 방식은
+        // 완벽하게 타이밍을 맞춰도 모양이 계속 조금씩 달라 끝없이 줄어드는 문제가 있었다.
+        // 다만 일정 층 구간(ringResetIntervalMin~Max)마다는 그 시점의 난이도에 맞는 완전히
+        // 새로운 이빨 패턴으로 리셋해서, 아무리 깎여도 영원히 사라지지 않고 주기적으로 되살아나게 한다.
+        bool isResetSpawn = CurrentLayer >= nextResetLayer;
+        activeRingIsReset = isResetSpawn;
+        bool[] fallingPattern;
+        if (isResetSpawn)
+        {
+            fallingPattern = RingSlotUtil.BuildGearPattern(teeth, duty);
+            nextResetLayer = CurrentLayer + RandomResetInterval();
+        }
+        else
+        {
+            fallingPattern = (bool[])currentPattern.Clone();
+        }
 
         float hoverY = CurrentLayer * layerHeight + layerHeight + hoverGap;
 

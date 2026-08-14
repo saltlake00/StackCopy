@@ -6,6 +6,7 @@ Shader "Custom/ToonNPR"
         _ShadowTint("Shadow Tint", Range(0,1)) = 0.4
         _SideLitTone("Side Lit Brightness", Range(0.3,1)) = 0.62
         _TopTone("Top Face Brightness", Range(0.5,2)) = 1.5
+        _TopThreshold("Top Face Threshold", Range(0.5,1)) = 0.9
     }
     SubShader
     {
@@ -27,7 +28,7 @@ Shader "Custom/ToonNPR"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
-                float4 color : COLOR; // 파티클 시스템의 startColor/colorOverLifetime 틴트+알파용 (몸통 메시는 정점 색이 없어 기본값 흰색 1,1,1,1)
+                float4 color : COLOR; // 파티클 시스템의 startColor/colorOverLifetime 틴트 + 알파용 (몸통 메시는 정점 색이 없어 기본값 흰색 1,1,1,1)
             };
 
             struct Varyings
@@ -42,6 +43,7 @@ Shader "Custom/ToonNPR"
             float _ShadowTint;
             float _SideLitTone;
             float _TopTone;
+            float _TopThreshold;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
@@ -54,28 +56,29 @@ Shader "Custom/ToonNPR"
                 return OUT;
             }
 
-            // 앰비언트(SampleSH)나 림 라이트처럼 표면 법선 방향에 따라 부드럽게 변하는 항을 전부 없애고,
-            // 빛을 받는지 여부만으로 단계를 나눠 단색에 가깝게 칠한다(곡면에서도 얼룩 없음).
-            // 윗면(위를 향하는 노멀)은 조명 방향과 무관하게 항상 가장 밝은 톤으로 고정해,
-            // 옆면(빛을 받든 안 받든)과 항상 뚜렷하게 구별되도록 한다.
+            // 윗면 (Y 축 방향 노멀) 은 ZX 평면과 평행한 면만 따로 구분하여 항상 밝게,
+            // 옆면은 조명 방향에 따라서만 밝기 결정 (lerp 없이 threshold 로 딱 자름).
             float4 frag(Varyings IN) : SV_Target
             {
                 float3 normalWS = normalize(IN.normalWS);
                 Light mainLight = GetMainLight();
 
                 float NdotL = dot(normalWS, mainLight.direction);
-                float sideBand = NdotL > 0.0 ? _SideLitTone : _ShadowTint;
-
                 float upFactor = saturate(normalWS.y);
 
                 float3 baseColor = _BaseColor.rgb * IN.vertexColor.rgb;
-                float3 sideColor = baseColor * sideBand;
-                // 윗면은 밝기만 올리는 게 아니라 흰색 쪽으로도 살짝 당겨서(색상 자체가 달라지도록),
-                // 얇은 띠 형태 캡에서 안티앨리어싱으로 옆면과 픽셀이 섞여도 여전히 뚜렷하게 구별되게 한다.
-                float3 topColor = lerp(baseColor, float3(1, 1, 1), 0.35) * _TopTone;
-                float3 litColor = lerp(sideColor, topColor, upFactor);
 
-                return float4(litColor, _BaseColor.a * IN.vertexColor.a);
+                // 윗면 (normal.y >= threshold): ZX 평면과 평행한 면 - 무조건 가장 밝게
+                if (upFactor >= _TopThreshold)
+                {
+                    return float4(baseColor * _TopTone, _BaseColor.a * IN.vertexColor.a);
+                }
+                // 옆면: 조명 방향에 따라서만 밝기 결정
+                else
+                {
+                    float sideBand = NdotL > 0.0 ? _SideLitTone : _ShadowTint;
+                    return float4(baseColor * sideBand, _BaseColor.a * IN.vertexColor.a);
+                }
             }
             ENDHLSL
         }

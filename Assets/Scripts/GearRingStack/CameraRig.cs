@@ -12,6 +12,7 @@ public class CameraRig : MonoBehaviour
     public float followOffsetY = -0.6f;
     public float orthographicSize = 5.5f;
     public float followSmoothTime = 0.25f;
+    public float heightToSizeFactor = 1.15f; // 타워가 높아질수록 이 비율로 orthographicSize도 같이 키워, 층이 아무리 쌓여도 바닥의 큰 덮개 림까지 화면에 다 들어오게 한다.
 
     public float gameOverRollAngle = 15f; // 게임오버 리빌에서만 적용되는 트위스트
     public float gameOverOrthographicSize = 9f; // 덮개 바퀴 림까지 전부 들어오도록 크게 잡음
@@ -48,12 +49,23 @@ public class CameraRig : MonoBehaviour
 
         transform.position = Vector3.SmoothDamp(transform.position, targetPos, ref followVelocity, followSmoothTime);
         transform.rotation = rot;
-        cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, orthographicSize, Time.deltaTime * 4f);
+        cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, ComputeOrthoSizeForHeight(targetFollowHeight), Time.deltaTime * 4f);
     }
 
     public void SetFollowHeight(float height)
     {
         targetFollowHeight = height;
+    }
+
+    // 타워가 높아질수록 기본 크기에 비례해서 더 줌아웃시켜, 항상 바닥의 큰 덮개 림과
+    // 현재 쌓고 있는 꼭대기가 함께 화면에 들어오게 한다.
+    float ComputeOrthoSizeForHeight(float topY)
+    {
+        // 기준 크기(orthographicSize)는 낮은 타워에서 바닥의 큰 덮개 림을 기준으로 잡은 값이라,
+        // 그보다 작아지지 않게 유지하면서 타워가 실제로 그 크기를 넘어설 만큼 높아진 경우에만
+        // 비율(heightToSizeFactor)에 따라 추가로 줌아웃한다.
+        float heightBasedSize = heightToSizeFactor * (Mathf.Max(0f, topY) - followOffsetY);
+        return Mathf.Max(orthographicSize, heightBasedSize);
     }
 
     public void PlayGameOverReveal(int finalLayer, float layerHeight)
@@ -65,10 +77,15 @@ public class CameraRig : MonoBehaviour
 
     IEnumerator GameOverRevealRoutine(int finalLayer, float layerHeight)
     {
-        float midHeight = finalLayer * layerHeight * 0.5f;
+        float topY = finalLayer * layerHeight;
+        float midHeight = topY * 0.5f;
         var lookAt = new Vector3(0f, midHeight, 0f);
         var startPos = transform.position;
         float startOrtho = cam.orthographicSize;
+        // 층수가 많아 타워가 높을수록(topY 큼) 덮개 림까지 다 보이는 기준 크기(gameOverOrthographicSize)에
+        // 추가로 더 줌아웃해야 한다 — 평소 플레이 중 줌아웃 공식과 같은 비율을 그대로 적용하되,
+        // 게임오버 리빌 전용 여유분(gameOverOrthographicSize - orthographicSize)만큼 더 크게 잡는다.
+        float targetOrtho = Mathf.Max(gameOverOrthographicSize, ComputeOrthoSizeForHeight(topY) + (gameOverOrthographicSize - orthographicSize));
         float orbitYaw = yawAngle;
         float elapsed = 0f;
 
@@ -82,7 +99,7 @@ public class CameraRig : MonoBehaviour
 
             transform.position = Vector3.Lerp(startPos, targetPos, t);
             transform.rotation = rot;
-            cam.orthographicSize = Mathf.Lerp(startOrtho, gameOverOrthographicSize, t);
+            cam.orthographicSize = Mathf.Lerp(startOrtho, targetOrtho, t);
             yield return null;
         }
 
