@@ -211,7 +211,9 @@ public static class GearRingStackSceneBuilder
         gameOverUI.panel = panelGO;
         gameOverUI.finalLayerText = finalText;
         gameOverUI.restartButton = button;
-        panelGO.SetActive(false);
+        // 씬에 비활성 상태로 저장하지 않는다: 비활성 오브젝트는 Awake()가 최초 SetActive(true) 호출 때
+        // 동기적으로 실행되므로, GameOverUI.Awake()의 panel.SetActive(false)가 Show()의 활성화를 곧바로
+        // 되돌려버린다. 대신 Awake()가 정상적으로 씬 시작 시 한 번 실행되도록 활성 상태로 두고 맡긴다.
         return gameOverUI;
     }
 
