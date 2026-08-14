@@ -2,8 +2,8 @@ using System.Collections;
 using UnityEngine;
 
 // 원본 Stack류 게임처럼 원근 왜곡 없는 아이소메트릭(오소그래픽) 시점을 사용한다.
-// 카메라는 고정된 피치/요 각도를 유지한 채, 타워 높이를 따라가는 주시점에서
-// 그 각도 방향으로 일정 거리만큼 떨어진 위치에 머문다.
+// 플레이 중엔 항상 수직(롤 없음)으로 유지하고, 게임오버 리빌에서만 살짝 비스듬한
+// 트위스트(더치 앵글)를 추가해 연출한다.
 public class CameraRig : MonoBehaviour
 {
     public float pitchAngle = 32f;
@@ -13,6 +13,7 @@ public class CameraRig : MonoBehaviour
     public float orthographicSize = 5.5f;
     public float followSmoothTime = 0.25f;
 
+    public float gameOverRollAngle = 15f; // 게임오버 리빌에서만 적용되는 트위스트
     public float gameOverOrthographicSize = 9f; // 덮개 바퀴 림까지 전부 들어오도록 크게 잡음
     public float gameOverOrbitSpeed = 12f;
     public float gameOverTransitionDuration = 1.4f;
@@ -69,7 +70,7 @@ public class CameraRig : MonoBehaviour
             elapsed += Time.deltaTime;
             float t = Mathf.SmoothStep(0f, 1f, elapsed / gameOverTransitionDuration);
             orbitYaw += gameOverOrbitSpeed * Time.deltaTime;
-            var rot = Quaternion.Euler(pitchAngle, orbitYaw, 0f);
+            var rot = Quaternion.Euler(pitchAngle, orbitYaw, gameOverRollAngle);
             var targetPos = lookAt - rot * Vector3.forward * viewDistance;
 
             transform.position = Vector3.Lerp(startPos, targetPos, t);
@@ -82,7 +83,7 @@ public class CameraRig : MonoBehaviour
         while (true)
         {
             orbitYaw += gameOverOrbitSpeed * 0.4f * Time.deltaTime;
-            var rot = Quaternion.Euler(pitchAngle, orbitYaw, 0f);
+            var rot = Quaternion.Euler(pitchAngle, orbitYaw, gameOverRollAngle);
             transform.position = lookAt - rot * Vector3.forward * viewDistance;
             transform.rotation = rot;
             yield return null;

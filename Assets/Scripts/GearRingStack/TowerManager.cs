@@ -58,6 +58,7 @@ public class TowerManager : MonoBehaviour
 
     bool[] currentPattern;
     FallingRing activeRing;
+    bool pendingRingIsReset; // 프리크롭 폴백(교집합이 0이라 원본 이빨 패턴을 그대로 씀)이 적용된 링인지
     bool isGameOver;
     GameObject roofRingObject;
 
@@ -73,7 +74,11 @@ public class TowerManager : MonoBehaviour
         if (isGameOver || activeRing == null) return;
 
         var worldPattern = activeRing.GetWorldPattern();
-        var merged = RingSlotUtil.And(currentPattern, worldPattern);
+        // 리셋 링(프리크롭 폴백)은 얇아진 이전 패턴에 더 이상 갇히지 않고, 지금 착지한 모양
+        // 그대로가 새 기준이 된다 — 그렇지 않으면 큰 블록이 내려와도 결과는 여전히 이전의
+        // 얇은 패턴만큼만 남아 "커진 것처럼 보이는데 실제로는 그대로"인 상태가 된다.
+        var merged = pendingRingIsReset ? worldPattern : RingSlotUtil.And(currentPattern, worldPattern);
+        bool wasReset = pendingRingIsReset;
 
         Destroy(activeRing.gameObject);
         activeRing = null;
@@ -86,7 +91,7 @@ public class TowerManager : MonoBehaviour
             return;
         }
 
-        bool perfect = RingSlotUtil.SequenceEqual(merged, currentPattern);
+        bool perfect = !wasReset && RingSlotUtil.SequenceEqual(merged, currentPattern);
         var removed = BuildRemovedPattern(currentPattern, merged);
         currentPattern = merged;
 
@@ -149,7 +154,8 @@ public class TowerManager : MonoBehaviour
         // 원본 이빨 패턴으로 폴백해 플레이가 막히지 않게 한다.
         var freshTeeth = RingSlotUtil.BuildGearPattern(teeth, duty);
         var croppedPattern = RingSlotUtil.And(currentPattern, freshTeeth);
-        var fallingPattern = RingSlotUtil.CountFilled(croppedPattern) > 0 ? croppedPattern : freshTeeth;
+        pendingRingIsReset = RingSlotUtil.CountFilled(croppedPattern) <= 0;
+        var fallingPattern = pendingRingIsReset ? freshTeeth : croppedPattern;
 
         float hoverY = CurrentLayer * layerHeight + layerHeight + hoverGap;
 
@@ -206,20 +212,22 @@ public class TowerManager : MonoBehaviour
     // 두께의 절반만큼 위로 올려서 배치한다.
     void CapRoof()
     {
-        float capThickness = layerHeight * capThicknessMultiplier;
-        float targetY = CurrentLayer * layerHeight + capThickness * 0.5f;
+        // 지붕 캡의 칼라(몸통과 같은 크기의 완전한 링) 아랫면이 마지막 층 윗면에
+        // 정확히 맞닿아야 하므로, 그 지점을 기준으로 삼는다.
+        float lastLayerTop = CurrentLayer * layerHeight - layerHeight * 0.5f;
         if (roofRingObject == null)
         {
-            UpdateRoofRing(targetY);
+            UpdateRoofRing(lastLayerTop);
             return;
         }
 
-        // 평소엔 단순 링이던 지붕링을, 게임오버 순간 허브+스포크+림을 가진
+        // 평소엔 단순 링이던 지붕링을, 게임오버 순간 허브+스포크+림+칼라를 가진
         // 우주정거장 바퀴 구조로 교체한다.
         roofRingObject.GetComponent<MeshRenderer>().enabled = false;
         var wheelMaterial = capMaterial != null ? capMaterial : ringMaterial;
+        float capThickness = layerHeight * capThicknessMultiplier;
         float rimOuter = outerRadius * capOuterRadiusMultiplier;
-        WheelCapBuilder.BuildOrUpdate(roofRingObject.transform, new WheelCapBuilder.WheelParams
+        var wheelParams = new WheelCapBuilder.WheelParams
         {
             rimOuterRadius = rimOuter,
             rimInnerRadius = rimOuter - capRimBandWidth,
@@ -227,9 +235,15 @@ public class TowerManager : MonoBehaviour
             hubRadius = innerRadius * 0.6f,
             hubThickness = capThickness * 1.4f,
             spokeCount = 6,
-            spokeWidth = capThickness * 0.6f
-        }, wheelMaterial);
+            spokeWidth = capThickness * 0.6f,
+            collarOuterRadius = outerRadius,
+            collarInnerRadius = innerRadius,
+            collarThickness = layerHeight,
+            collarOnTop = false
+        };
+        WheelCapBuilder.BuildOrUpdate(roofRingObject.transform, wheelParams, wheelMaterial);
 
+        float targetY = lastLayerTop - WheelCapBuilder.ComputeAttachLocalOffset(wheelParams);
         StartCoroutine(CapRoofRoutine(targetY));
     }
 

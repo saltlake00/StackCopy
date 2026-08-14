@@ -11,6 +11,7 @@ public class GameManager : MonoBehaviour
     enum State { Playing, GameOver }
     State state = State.Playing;
     int combo;
+    int lastTapHandledFrame = -1;
 
     void OnEnable()
     {
@@ -34,9 +35,13 @@ public class GameManager : MonoBehaviour
 
     // TapCatcher(전체 화면 UI)에서도 호출되는 진입점 — 원시 입력 폴링이 놓친 탭까지
     // EventSystem 경로로 한 번 더 받아 특정 상황에서 탭이 씹히는 것을 방지한다.
+    // 같은 탭이 두 경로 모두에서 들어오면 한 프레임에 TryDrop이 두 번 불려 층이 두 개씩
+    // 쌓이는 문제가 있었어서, 프레임당 한 번만 처리되도록 막는다.
     public void OnTap()
     {
         if (state != State.Playing) return;
+        if (lastTapHandledFrame == Time.frameCount) return;
+        lastTapHandledFrame = Time.frameCount;
         towerManager.TryDrop();
     }
 

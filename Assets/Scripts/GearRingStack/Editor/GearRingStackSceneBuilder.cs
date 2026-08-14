@@ -75,13 +75,11 @@ public static class GearRingStackSceneBuilder
         towerManager.fallingRingPrefab = prefab;
 
         // 바닥 덮개는 지붕링의 게임오버 캡과 같은 배율로 본체보다 훨씬 넓게 튀어나오는
-        // 허브+스포크+림 구조의 우주정거장 바퀴로 만든다.
+        // 허브+스포크+림 구조의 우주정거장 바퀴로 만든다. 몸통과 같은 크기의 칼라 링이
+        // 허브 위에 붙어 첫 층(Layer_0) 바닥과 정확히 맞닿는다(겹치지 않게).
         float capThickness = towerManager.layerHeight * towerManager.capThicknessMultiplier;
-        var basePlatform = new GameObject("BasePlatform");
-        basePlatform.transform.SetParent(towerRoot.transform, false);
-        basePlatform.transform.localPosition = new Vector3(0f, -capThickness * 0.5f, 0f);
         float baseRimOuter = towerManager.outerRadius * towerManager.capOuterRadiusMultiplier;
-        WheelCapBuilder.BuildOrUpdate(basePlatform.transform, new WheelCapBuilder.WheelParams
+        var baseWheelParams = new WheelCapBuilder.WheelParams
         {
             rimOuterRadius = baseRimOuter,
             rimInnerRadius = baseRimOuter - towerManager.capRimBandWidth,
@@ -89,8 +87,18 @@ public static class GearRingStackSceneBuilder
             hubRadius = towerManager.innerRadius * 0.6f,
             hubThickness = capThickness * 1.4f,
             spokeCount = 6,
-            spokeWidth = capThickness * 0.6f
-        }, steelMat);
+            spokeWidth = capThickness * 0.6f,
+            collarOuterRadius = towerManager.outerRadius,
+            collarInnerRadius = towerManager.innerRadius,
+            collarThickness = towerManager.layerHeight,
+            collarOnTop = true
+        };
+
+        var basePlatform = new GameObject("BasePlatform");
+        basePlatform.transform.SetParent(towerRoot.transform, false);
+        float layer0Bottom = -towerManager.layerHeight * 0.5f;
+        basePlatform.transform.localPosition = new Vector3(0f, layer0Bottom - WheelCapBuilder.ComputeAttachLocalOffset(baseWheelParams), 0f);
+        WheelCapBuilder.BuildOrUpdate(basePlatform.transform, baseWheelParams, steelMat);
 
         var camGO = new GameObject("Main Camera");
         camGO.tag = "MainCamera";
