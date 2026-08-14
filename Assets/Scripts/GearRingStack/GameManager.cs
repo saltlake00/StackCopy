@@ -26,17 +26,30 @@ public class GameManager : MonoBehaviour
 
     void Update()
     {
-        if (state != State.Playing) return;
         if (WasTapPressedThisFrame())
         {
-            towerManager.TryDrop();
+            OnTap();
         }
+    }
+
+    // TapCatcher(전체 화면 UI)에서도 호출되는 진입점 — 원시 입력 폴링이 놓친 탭까지
+    // EventSystem 경로로 한 번 더 받아 특정 상황에서 탭이 씹히는 것을 방지한다.
+    public void OnTap()
+    {
+        if (state != State.Playing) return;
+        towerManager.TryDrop();
     }
 
     bool WasTapPressedThisFrame()
     {
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) return true;
-        if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame) return true;
+        if (Touchscreen.current == null) return false;
+
+        var touches = Touchscreen.current.touches;
+        for (int i = 0; i < touches.Count; i++)
+        {
+            if (touches[i].press.wasPressedThisFrame) return true;
+        }
         return false;
     }
 

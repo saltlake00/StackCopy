@@ -8,7 +8,7 @@ public class TowerManager : MonoBehaviour
 
     [Header("Ring Geometry")]
     public float outerRadius = 1.2f;
-    public float innerRadius = 0.55f;
+    public float innerRadius = 0.92f; // 외경과의 차이를 줄여 두꺼운 기어보다 얇은 튜브형 링에 가깝게
     public float layerHeight = 0.35f;
 
     [Header("Cap / Station Look")]
@@ -33,10 +33,9 @@ public class TowerManager : MonoBehaviour
     public float roofRingGap = 0.6f; // 지붕링이 현재 스폰 위치보다 떠 있는 여유 높이
 
     [Header("Layer Color Gradient (OKLCH)")]
-    public float layerBaseHue = 205f; // 오실레이션 중심 색상각 (청록~파랑 계열)
-    public float layerHueRange = 70f; // 오실레이션 폭(도) — 이 범위를 절대 벗어나지 않아 항상 조화로운 톤 유지
-    public float layerHueCycleLayers = 24f; // 이 층수마다 한 번 왕복 — 값이 클수록 더 천천히, 살짝씩 변한다
-    public float layerLightness = 0.66f;
+    public float layerBaseHue = 0f;
+    public float layerHueStepPerLayer = 24f; // 층마다 색상각 증가폭 — 클수록 인접 층 색 차이가 확실해지고, 15층마다 색상환을 한 바퀴 돈다
+    public float layerLightness = 0.68f;
     public float layerChroma = 0.22f;
 
     [Header("Effects")]
@@ -108,12 +107,11 @@ public class TowerManager : MonoBehaviour
         return removed;
     }
 
-    // 색상각을 무한 증가시키지 않고 layerHueRange 폭 안에서만 사인파로 오가게 해서,
-    // 층이 아무리 많이 쌓여도 무관한 색(예: 빨강/핑크)으로 번지지 않고 항상 조화로운 톤을 유지한다.
+    // 스택류 게임처럼 색상환을 여러 번 순환시키되, 각 층은 그 순간의 색으로 고정되어
+    // 바로 다음 층과 뚜렷하게 구분된다 (두 색 사이를 매끄럽게 보간하지 않음).
     Color GetLayerColor(int layerIndex)
     {
-        float phase = layerHueCycleLayers > 0f ? (layerIndex / layerHueCycleLayers) * Mathf.PI * 2f : 0f;
-        float hue = layerBaseHue + layerHueRange * 0.5f * Mathf.Sin(phase);
+        float hue = Mathf.Repeat(layerBaseHue + layerIndex * layerHueStepPerLayer, 360f);
         return OklchColor.ToColor(layerLightness, layerChroma, hue);
     }
 
@@ -173,6 +171,8 @@ public class TowerManager : MonoBehaviour
         }
     }
 
+    // 플레이 중 떠다니는 지붕링은 우주정거장 덮개 크기가 아니라 지금 막 쌓인 링과 같은
+    // 크기로 유지한다 (덮개 확대는 게임오버 때 CapRoof()에서만 적용).
     void UpdateRoofRing(float y)
     {
         if (roofRingObject == null)
@@ -183,18 +183,19 @@ public class TowerManager : MonoBehaviour
             var mr = roofRingObject.AddComponent<MeshRenderer>();
             mf.sharedMesh = GearRingMeshBuilder.BuildMesh(RingSlotUtil.BuildFullCircle(), new GearRingMeshBuilder.RingParams
             {
-                outerRadius = outerRadius * capOuterRadiusMultiplier,
-                innerRadius = outerRadius * capInnerRadiusMultiplier,
-                height = layerHeight * capThicknessMultiplier
+                outerRadius = outerRadius,
+                innerRadius = innerRadius,
+                height = layerHeight
             });
             mr.sharedMaterial = capMaterial != null ? capMaterial : ringMaterial;
         }
         roofRingObject.transform.localPosition = new Vector3(0f, y, 0f);
     }
 
-    // 게임오버 시 지붕링을 타워 꼭대기로 내려 앉혀, 바닥과 짝을 이루는 "뚜껑"으로 마무리한다.
-    // 덮개 두께가 층 두께보다 얇으므로, 덮개 아랫면이 마지막 층 윗면(CurrentLayer * layerHeight)에
-    // 정확히 맞닿도록 두께의 절반만큼 위로 올려서 배치한다.
+    // 게임오버 시 지붕링을 우주정거장 덮개 크기로 확장한 뒤 타워 꼭대기로 내려 앉혀,
+    // 바닥과 짝을 이루는 "뚜껑"으로 마무리한다. 덮개 두께가 층 두께보다 얇으므로,
+    // 덮개 아랫면이 마지막 층 윗면(CurrentLayer * layerHeight)에 정확히 맞닿도록
+    // 두께의 절반만큼 위로 올려서 배치한다.
     void CapRoof()
     {
         float capThickness = layerHeight * capThicknessMultiplier;
@@ -204,6 +205,15 @@ public class TowerManager : MonoBehaviour
             UpdateRoofRing(targetY);
             return;
         }
+
+        var mf = roofRingObject.GetComponent<MeshFilter>();
+        mf.sharedMesh = GearRingMeshBuilder.BuildMesh(RingSlotUtil.BuildFullCircle(), new GearRingMeshBuilder.RingParams
+        {
+            outerRadius = outerRadius * capOuterRadiusMultiplier,
+            innerRadius = outerRadius * capInnerRadiusMultiplier,
+            height = capThickness
+        });
+
         StartCoroutine(CapRoofRoutine(targetY));
     }
 

@@ -26,7 +26,9 @@ public static class GearRingStackSceneBuilder
         // OKLCH(명도, 채도, 색상각)로 통일한 팔레트 — 어두운 배경 대비 채도 높은 액센트로
         // 밋밋하고 칙칙해 보이던 기본 회색/스카이박스 조합을 대체한다.
         var bgColor = OklchColor.ToColor(0.16f, 0.05f, 264f);
-        var ambientColor = OklchColor.ToColor(0.18f, 0.03f, 250f);
+        // 앰비언트가 너무 어두우면 방향광이 닿지 않는 면은 색이 거의 안 보이고 그레이스케일에 가깝게
+        // 보인다 — 그림자 쪽에서도 색조가 살아있도록 앰비언트를 충분히 밝게 잡는다.
+        var ambientColor = OklchColor.ToColor(0.48f, 0.04f, 250f);
         var lightColor = OklchColor.ToColor(0.93f, 0.05f, 75f);
         var steelColor = OklchColor.ToColor(0.80f, 0.02f, 240f);
         var accentColor = OklchColor.ToColor(0.70f, 0.22f, 190f);
@@ -42,7 +44,7 @@ public static class GearRingStackSceneBuilder
         var light = lightGO.AddComponent<Light>();
         light.type = LightType.Directional;
         light.color = lightColor;
-        light.intensity = 0.9f;
+        light.intensity = 0.75f;
         lightGO.transform.rotation = Quaternion.Euler(55f, -30f, 0f);
 
         var towerRoot = new GameObject("TowerRoot");
@@ -106,6 +108,19 @@ public static class GearRingStackSceneBuilder
         eventSystemGO.AddComponent<EventSystem>();
         eventSystemGO.AddComponent<InputSystemUIInputModule>();
 
+        // 전체 화면을 덮는 투명 탭 캐처 — 다른 UI보다 먼저(맨 아래) 추가해 HUD/게임오버 버튼이
+        // 항상 그 위에서 클릭을 우선적으로 받도록 한다.
+        var tapCatcherGO = new GameObject("TapCatcher", typeof(RectTransform));
+        tapCatcherGO.transform.SetParent(canvasGO.transform, false);
+        var tapCatcherRT = tapCatcherGO.GetComponent<RectTransform>();
+        tapCatcherRT.anchorMin = Vector2.zero;
+        tapCatcherRT.anchorMax = Vector2.one;
+        tapCatcherRT.offsetMin = Vector2.zero;
+        tapCatcherRT.offsetMax = Vector2.zero;
+        var tapCatcherImg = tapCatcherGO.AddComponent<Image>();
+        tapCatcherImg.color = new Color(0f, 0f, 0f, 0f);
+        var tapCatcher = tapCatcherGO.AddComponent<TapCatcher>();
+
         var hud = BuildHud(canvasGO.transform, comboColor);
         var gameOverUI = BuildGameOverUI(canvasGO.transform, accentColor);
 
@@ -115,6 +130,7 @@ public static class GearRingStackSceneBuilder
         gm.hud = hud;
         gm.gameOverUI = gameOverUI;
         gm.cameraRig = cameraRig;
+        tapCatcher.gameManager = gm;
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         AssetDatabase.SaveAssets();
@@ -157,7 +173,7 @@ public static class GearRingStackSceneBuilder
         mat.SetFloat("_Cull", 0f);
         // 기본 Smoothness가 높으면 각진 박스 면마다 밝은 스페큘러가 튀어서 OKLCH 색조가
         // 하얗게 날아가 보인다 — 채도가 그대로 드러나도록 낮춰준다.
-        mat.SetFloat("_Smoothness", 0.25f);
+        mat.SetFloat("_Smoothness", 0.15f);
         mat.SetFloat("_Metallic", 0f);
 
         if (isNew) AssetDatabase.CreateAsset(mat, path);
