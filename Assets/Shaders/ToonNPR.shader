@@ -67,10 +67,13 @@ Shader "Custom/ToonNPR"
                 float sideBand = NdotL > 0.0 ? _SideLitTone : _ShadowTint;
 
                 float upFactor = saturate(normalWS.y);
-                float band = lerp(sideBand, _TopTone, upFactor);
 
                 float3 baseColor = _BaseColor.rgb * IN.vertexColor.rgb;
-                float3 litColor = baseColor * band;
+                float3 sideColor = baseColor * sideBand;
+                // 윗면은 밝기만 올리는 게 아니라 흰색 쪽으로도 살짝 당겨서(색상 자체가 달라지도록),
+                // 얇은 띠 형태 캡에서 안티앨리어싱으로 옆면과 픽셀이 섞여도 여전히 뚜렷하게 구별되게 한다.
+                float3 topColor = lerp(baseColor, float3(1, 1, 1), 0.35) * _TopTone;
+                float3 litColor = lerp(sideColor, topColor, upFactor);
 
                 return float4(litColor, _BaseColor.a * IN.vertexColor.a);
             }
