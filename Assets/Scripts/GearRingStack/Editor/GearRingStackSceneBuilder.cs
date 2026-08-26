@@ -369,13 +369,33 @@ public static class GearRingStackSceneBuilder
         return startScreenUI;
     }
 
+    static Font cachedKoreanFont;
+
+    // 기본 내장 폰트(LegacyRuntime.ttf = Arial)는 한글 글리프가 없어서, WebGL 빌드에서
+    // "가이드 ON" 같은 텍스트의 한글 부분이 통째로 안 보이는 문제가 있었다(에디터/데스크톱은
+    // OS가 다이나믹 폰트를 대신 렌더링해줘서 안 드러남 — WebGL은 브라우저 샌드박스라 OS 폰트
+    // 렌더링에 접근 불가). 한글이 포함된 텍스트를 위해 실제 폰트 파일을 에셋으로 임포트해서 쓴다.
+    // 맑은 고딕(Windows 시스템 폰트)은 재배포 라이선스가 불명확해서, OFL 라이선스인
+    // Noto Sans KR(Google)로 대체했다.
+    static Font KoreanFont
+    {
+        get
+        {
+            if (cachedKoreanFont == null)
+            {
+                cachedKoreanFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/NotoSansKR-VF.ttf");
+            }
+            return cachedKoreanFont != null ? cachedKoreanFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        }
+    }
+
     static Text CreateText(Transform parent, string name, string content, int fontSize, TextAnchor anchor)
     {
         var go = new GameObject(name, typeof(RectTransform));
         go.transform.SetParent(parent, false);
         var text = go.AddComponent<Text>();
         text.text = content;
-        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        text.font = KoreanFont;
         text.fontSize = fontSize;
         text.alignment = anchor;
         text.color = Color.white;
