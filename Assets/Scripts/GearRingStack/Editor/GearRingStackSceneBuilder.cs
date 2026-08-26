@@ -118,6 +118,7 @@ public static class GearRingStackSceneBuilder
         var scaler = canvasGO.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1080, 1920);
+        canvasGO.AddComponent<CanvasAspectScaler>();
         canvasGO.AddComponent<GraphicRaycaster>();
 
         var eventSystemGO = new GameObject("EventSystem");
