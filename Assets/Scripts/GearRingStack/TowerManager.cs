@@ -235,7 +235,7 @@ public class TowerManager : MonoBehaviour
         if (go.TryGetComponent<MeshRenderer>(out var mr))
         {
             mr.sharedMaterial = ringMaterial;
-            SetInstanceColor(mr, GetLayerColor(CurrentLayer)); // 다음에 놓일 층의 색을 미리 보여준다
+            activeRing.ownedMaterial = SetInstanceColor(mr, GetLayerColor(CurrentLayer)); // 다음에 놓일 층의 색을 미리 보여준다
         }
     }
 
@@ -352,11 +352,13 @@ public class TowerManager : MonoBehaviour
 
     // MaterialPropertyBlock 오버라이드는 SRP 배칭 환경에서 반영되지 않는 경우가 있어,
     // 확실하게 렌더링에 반영되도록 렌더러 전용 머티리얼 인스턴스를 만들어 색을 입힌다.
-    static void SetInstanceColor(MeshRenderer mr, Color color)
+    // 만든 인스턴스를 돌려주므로, 렌더러가 잠깐만 쓰이는 경우(낙하 링·잘린 조각) 호출한 쪽에서 파괴할 때 같이 정리한다.
+    static Material SetInstanceColor(MeshRenderer mr, Color color)
     {
         var instanceMat = new Material(mr.sharedMaterial);
         instanceMat.SetColor(BaseColorId, color);
         mr.material = instanceMat;
+        return instanceMat;
     }
 
     static Material cachedParticleMaterial;
@@ -451,12 +453,12 @@ public class TowerManager : MonoBehaviour
         });
         mr.sharedMaterial = ringMaterial;
         var debrisColor = new Color(layerColor.r * 0.55f, layerColor.g * 0.55f, layerColor.b * 0.55f, 1f);
-        SetInstanceColor(mr, debrisColor); // 잘려나가는 조각임을 알 수 있도록 살짝 어둡게 (알파는 유지)
+        var debrisMaterial = SetInstanceColor(mr, debrisColor); // 잘려나가는 조각임을 알 수 있도록 살짝 어둡게 (알파는 유지)
 
-        StartCoroutine(CutDebrisRoutine(go));
+        StartCoroutine(CutDebrisRoutine(go, mf.sharedMesh, debrisMaterial));
     }
 
-    IEnumerator CutDebrisRoutine(GameObject go)
+    IEnumerator CutDebrisRoutine(GameObject go, Mesh debrisMesh, Material debrisMaterial)
     {
         var t = go.transform;
         Vector3 startPos = t.localPosition;
@@ -475,6 +477,9 @@ public class TowerManager : MonoBehaviour
             t.localScale = new Vector3(scale, scale, scale);
             yield return null;
         }
+        // 조각마다 새로 만든 Mesh·Material은 GameObject와 함께 사라지지 않으므로 같이 파괴한다.
         Destroy(go);
+        Destroy(debrisMesh);
+        Destroy(debrisMaterial);
     }
 }
