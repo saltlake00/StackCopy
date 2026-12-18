@@ -9,6 +9,10 @@ public class FallingRing : MonoBehaviour
     bool[] basePattern;
     float accumulatedRotation;
     MeshFilter meshFilter;
+    Mesh builtMesh;
+
+    // TowerManager가 색을 입히려고 만든 이 링 전용 머티리얼 인스턴스. 링이 파괴될 때 같이 정리한다.
+    [System.NonSerialized] public Material ownedMaterial;
 
     float startY;
     float hoverY;
@@ -38,7 +42,17 @@ public class FallingRing : MonoBehaviour
         descending = true;
 
         basePattern = localPattern;
-        meshFilter.sharedMesh = GearRingMeshBuilder.BuildMesh(basePattern, ringParams);
+        if (builtMesh != null) Destroy(builtMesh);
+        builtMesh = GearRingMeshBuilder.BuildMesh(basePattern, ringParams);
+        meshFilter.sharedMesh = builtMesh;
+    }
+
+    // 런타임에 만든 Mesh·Material은 GameObject를 Destroy해도 같이 사라지지 않는다.
+    // 층마다 낙하 링이 하나씩 만들어졌다 파괴되므로, 여기서 정리하지 않으면 씬을 다시 불러올 때까지 쌓인다.
+    void OnDestroy()
+    {
+        if (builtMesh != null) Destroy(builtMesh);
+        if (ownedMaterial != null) Destroy(ownedMaterial);
     }
 
     void Update()
